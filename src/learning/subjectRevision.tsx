@@ -1,4 +1,3 @@
-import React from 'react';
 import type { LearningSubjectId, StudentId, WordEntry } from '../types';
 import { getWordsForStudent, SUBJECT_METADATA } from '../data/wordList';
 import { getStudentProfile } from '../data/profiles';
@@ -34,26 +33,11 @@ import {
   type MoralScienceLesson, type MoralScienceQuestion
 } from '../data/moralScience';
 import { MathsDiagram } from '../components/MathsDiagram';
-import type {
-  RevisionQuestion, RevisionResponse,
-  RevisionSessionResult
-} from '../components/ExamRevisionView';
+import type { RevisionQuestion } from '../components/ExamRevisionView';
 import { evaluateSpelling } from '../utils/spellingCoach';
 import {
   gradeWrittenAnswer, MAX_WRITTEN_ANSWER_LENGTH
 } from '../utils/writtenGrading';
-import { saveRoboticsResult } from '../utils/roboticsStorage';
-import { saveMathsResult } from '../utils/mathsStorage';
-import { saveMalayalamResult } from '../utils/malayalamStorage';
-import { saveHindiResult } from '../utils/hindiStorage';
-import { saveEvsResult } from '../utils/evsStorage';
-import { saveBiologyResult } from '../utils/biologyStorage';
-import { saveChemistryResult } from '../utils/chemistryStorage';
-import { saveEnglishResult } from '../utils/englishStorage';
-import { saveHistoryResult } from '../utils/historyStorage';
-import { saveMoralScienceResult } from '../utils/moralScienceStorage';
-import { getDefaultLearningRepository, saveLearningAttempts } from './persistence';
-import { createRevisionAttempts } from './attemptRecords';
 
 interface RevisionDefinition {
   lessonId: string;
@@ -61,65 +45,6 @@ interface RevisionDefinition {
   description: string;
   questions: readonly RevisionQuestion[];
   allowSectionAssessment?: boolean;
-  onComplete?: (result: RevisionSessionResult) => boolean | Promise<boolean>;
-}
-
-function finalResponses(result: RevisionSessionResult): RevisionResponse[] {
-  const primary = new Map<string, RevisionResponse>();
-  const fallback = new Map<string, RevisionResponse>();
-  for (const response of result.answers) {
-    if (response.attemptKind === 'initial' || response.attemptKind === 'exam') {
-      primary.set(response.questionId, response);
-    } else if (!fallback.has(response.questionId)) {
-      fallback.set(response.questionId, response);
-    }
-  }
-  return [...new Set([...primary.keys(), ...fallback.keys()])]
-    .map(questionId => primary.get(questionId) ?? fallback.get(questionId)!);
-}
-
-function canSave(answers: readonly RevisionResponse[]): boolean {
-  return answers.length > 0 && !answers.some(answer => answer.outcome === 'ungraded');
-}
-
-async function saveSpellBeeSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): Promise<boolean> {
-  try {
-    const responses = finalResponses(result);
-    if (!canSave(responses)) return false;
-    const profile = getStudentProfile(learnerId);
-    const lessonId = `spelling-grade-${profile.grade}`;
-    const attempts = createRevisionAttempts({
-      learnerId,
-      subjectId: 'spell-bee',
-      lessonId,
-      mode: result.mode,
-      completedAt: result.completedAt,
-      answers: responses.map(response => ({
-        questionId: response.questionId,
-        answer: response.answer,
-        correct: response.outcome === 'correct',
-        skipped: response.outcome === 'skipped',
-        ungraded: response.outcome === 'ungraded',
-        prompt: '',
-        referenceAnswer: response.answer,
-        attemptId: response.attemptId,
-        attemptedAt: response.attemptedAt,
-        assistance: response.assistance,
-        revisionAttemptKind: response.attemptKind
-      }))
-    });
-
-    await saveLearningAttempts(
-      getDefaultLearningRepository(),
-      attempts
-    );
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function spellingQuestion(word: WordEntry): RevisionQuestion {
@@ -687,228 +612,6 @@ function moralScienceQuestion(
   };
 }
 
-function saveRoboticsSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveRoboticsResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      parentChecked: false,
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveMathsSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveMathsResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    topic: result.section,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.assistance.length ? { assistance: response.assistance } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveMalayalamSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveMalayalamResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveHindiSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveHindiResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveEvsSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveEvsResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    section: result.section,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.assistance.length ? { assistance: response.assistance } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveBiologySession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveBiologyResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    section: result.section,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.assistance.length ? { assistance: response.assistance } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveChemistrySession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveChemistryResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    section: result.section,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.assistance.length ? { assistance: response.assistance } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveEnglishSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveEnglishResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    section: result.section,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.assistance.length ? { assistance: response.assistance } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveHistorySession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveHistoryResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    section: result.section,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.assistance.length ? { assistance: response.assistance } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
-function saveMoralScienceSession(
-  learnerId: StudentId,
-  result: RevisionSessionResult
-): boolean {
-  const responses = finalResponses(result);
-  if (!canSave(responses)) return false;
-  return saveMoralScienceResult(learnerId, {
-    mode: result.mode,
-    completedAt: result.completedAt,
-    section: result.section,
-    answers: responses.map(response => ({
-      questionId: response.questionId,
-      answer: response.answer,
-      correct: response.outcome === 'correct',
-      ...(response.outcome === 'skipped' ? { skipped: true } : {}),
-      ...(response.assistance.length ? { assistance: response.assistance } : {}),
-      ...(response.aiChecked ? { aiChecked: true, aiFeedback: response.aiFeedback } : {}),
-      attemptId: response.attemptId,
-      attemptedAt: response.attemptedAt
-    }))
-  }, { mirrorAttempts: false }) !== null;
-}
-
 export function buildSubjectRevision(
   subjectId: LearningSubjectId,
   learnerId: StudentId,
@@ -922,8 +625,7 @@ export function buildSubjectRevision(
         lessonId: `spelling-grade-${profile.grade}`,
         title: 'Spell Bee',
         description: 'Recall the spelling from its clue. Use help when needed, then recheck difficult words after other questions.',
-        questions: words.map(spellingQuestion),
-        onComplete: result => saveSpellBeeSession(learnerId, result)
+        questions: words.map(spellingQuestion)
       };
     }
     case 'robotics': {
@@ -933,8 +635,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `${lesson.memoryTip} Revise from your school notes.`,
         questions: lesson.questions.map(question =>
-          roboticsQuestion(question, lesson, gradingApiUrl)),
-        onComplete: result => saveRoboticsSession(learnerId, result)
+          roboticsQuestion(question, lesson, gradingApiUrl))
       };
     }
     case 'maths': {
@@ -944,8 +645,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: lesson.memoryTip,
         questions: lesson.questions.map(question => mathsQuestion(question, lesson)),
-        allowSectionAssessment: true,
-        onComplete: result => saveMathsSession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
     case 'malayalam': {
@@ -954,8 +654,7 @@ export function buildSubjectRevision(
         lessonId: lesson.id,
         title: lesson.title,
         description: `Exam-eve revision · Based on ${lesson.sourceNote}.`,
-        questions: lesson.questions.map(question => malayalamQuestion(question, lesson, gradingApiUrl)),
-        onComplete: result => saveMalayalamSession(learnerId, result)
+        questions: lesson.questions.map(question => malayalamQuestion(question, lesson, gradingApiUrl))
       };
     }
     case 'hindi': {
@@ -965,8 +664,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `Grade ${lesson.grade} portions · Based on ${lesson.sourceNote}.`,
         questions: lesson.questions.map(question => hindiQuestion(question, lesson, gradingApiUrl)),
-        allowSectionAssessment: true,
-        onComplete: result => saveHindiSession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
     case 'evs': {
@@ -976,8 +674,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `Exam-eve revision · Based on ${lesson.sourceName}.`,
         questions: lesson.questions.map(question => evsQuestion(question, lesson, gradingApiUrl)),
-        allowSectionAssessment: true,
-        onComplete: result => saveEvsSession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
     case 'biology': {
@@ -987,8 +684,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `Exam-eve revision · Based on ${lesson.sourceName}.`,
         questions: lesson.questions.map(question => biologyQuestion(question, lesson, gradingApiUrl)),
-        allowSectionAssessment: true,
-        onComplete: result => saveBiologySession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
     case 'chemistry': {
@@ -998,8 +694,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `Exam-eve revision · Based on ${lesson.sourceName}.`,
         questions: lesson.questions.map(question => chemistryQuestion(question, lesson, gradingApiUrl)),
-        allowSectionAssessment: true,
-        onComplete: result => saveChemistrySession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
     case 'english': {
@@ -1009,8 +704,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `Exam-eve revision · Based on ${lesson.sourceName}.`,
         questions: lesson.questions.map(question => englishQuestion(question, lesson, gradingApiUrl)),
-        allowSectionAssessment: true,
-        onComplete: result => saveEnglishSession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
     case 'history': {
@@ -1020,8 +714,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `Exam-eve revision · Based on ${lesson.sourceName}.`,
         questions: lesson.questions.map(question => historyQuestion(question, lesson, gradingApiUrl)),
-        allowSectionAssessment: true,
-        onComplete: result => saveHistorySession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
     case 'moral-science': {
@@ -1031,8 +724,7 @@ export function buildSubjectRevision(
         title: lesson.title,
         description: `Exam-eve revision · Based on ${lesson.sourceName}.`,
         questions: lesson.questions.map(question => moralScienceQuestion(question, lesson, gradingApiUrl)),
-        allowSectionAssessment: true,
-        onComplete: result => saveMoralScienceSession(learnerId, result)
+        allowSectionAssessment: true
       };
     }
   }

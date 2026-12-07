@@ -18,7 +18,7 @@ function attempt(id: string, overrides: Partial<LearningAttempt> = {}): Learning
     lessonId: 'reward-test',
     mode: 'practice',
     completedAt: '2026-11-10T10:00:00Z',
-    answers: [{ attemptId: id, questionId: id, answer: '4', correct: true, prompt: '2 + 2', referenceAnswer: '4' }]
+    answers: [{ attemptId: id, questionId: id, answer: '4', correct: true, prompt: '2 + 2' }]
   });
   return { ...record, learnerLocalDate: '2026-11-10', ...overrides };
 }
@@ -63,8 +63,6 @@ describe('Rewards & Motivation Engine', () => {
         subjectId: 'maths',
         lessonId: 'l1',
         questionId: 'q1',
-        contentVersion: 'v1',
-        rubricVersion: 'v1',
         timestamp: '2026-11-09T10:00:00Z',
         learnerLocalDate: '2026-11-09',
         sessionMode: 'practice',
@@ -79,8 +77,6 @@ describe('Rewards & Motivation Engine', () => {
         subjectId: 'maths',
         lessonId: 'l1',
         questionId: 'q2',
-        contentVersion: 'v1',
-        rubricVersion: 'v1',
         timestamp: '2026-11-10T10:00:00Z',
         learnerLocalDate: '2026-11-10',
         sessionMode: 'practice',
@@ -95,8 +91,6 @@ describe('Rewards & Motivation Engine', () => {
         subjectId: 'evs',
         lessonId: 'l2',
         questionId: 'q3',
-        contentVersion: 'v1',
-        rubricVersion: 'v1',
         timestamp: '2026-11-10T10:05:00Z',
         learnerLocalDate: '2026-11-10',
         sessionMode: 'practice',
@@ -111,8 +105,6 @@ describe('Rewards & Motivation Engine', () => {
         subjectId: 'biology',
         lessonId: 'l1',
         questionId: 'q1',
-        contentVersion: 'v1',
-        rubricVersion: 'v1',
         timestamp: '2026-11-10T10:00:00Z',
         learnerLocalDate: '2026-11-10',
         sessionMode: 'practice',

@@ -1,4 +1,4 @@
-import { beforeEach, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
@@ -9,18 +9,8 @@ import {
   HISTORY_SECTIONS,
   SHIZA_HISTORY_LESSON
 } from '../data/history';
-import {
-  getHistoryStorageKey,
-  HistoryResult,
-  isValidHistoryProgress,
-  loadHistoryProgress,
-  saveHistoryResult,
-  updateHistoryReviewQuestionIds
-} from '../utils/historyStorage';
 
-import { installMockLocalStorage } from './helpers/storage';
 
-const mockStorage = installMockLocalStorage();
 
 /** The teacher's own notes, used to check that nothing in the app drifts from them. */
 const teacherNotes = readFileSync(
@@ -29,7 +19,6 @@ const teacherNotes = readFileSync(
 ).replace(/\s+/g, ' ');
 
 describe('Shiza Grade 6 History curriculum & revision notes coverage', () => {
-  beforeEach(() => mockStorage.clear());
 
   test('covers all 3 parts and 33 questions from the supplied revision notes and compendium', () => {
     assert.equal(getHistoryLesson('shiza'), SHIZA_HISTORY_LESSON);
@@ -168,64 +157,4 @@ describe('Shiza Grade 6 History curriculum & revision notes coverage', () => {
     );
   });
 
-  test('manages History progress in local storage with validation and session support', () => {
-    assert.equal(getHistoryStorageKey('shiza'), 'academy_history_shiza_v1');
-    assert.equal(getHistoryStorageKey('fazia'), 'academy_history_fazia_v1');
-
-    // Initially clean
-    const initial = loadHistoryProgress('shiza');
-    assert.equal(initial.studentId, 'shiza');
-    assert.equal(initial.lessonId, 'history-grade-6-compendium');
-    assert.equal(initial.practice, null);
-    assert.equal(initial.exam, null);
-    assert.deepEqual(initial.reviewQuestionIds, []);
-
-    // Save a valid practice session
-    const practiceResult: HistoryResult = {
-      mode: 'practice',
-      completedAt: new Date().toISOString(),
-      answers: [
-        { questionId: 'g6-hist-part1-qa-1', answer: 'Village administrative committee', correct: true },
-        { questionId: 'g6-hist-part1-qa-2', answer: 'Water and sanitation', correct: false }
-      ]
-    };
-    const saved = saveHistoryResult('shiza', practiceResult);
-    assert.ok(saved);
-    assert.deepEqual(saved.practice?.answers, practiceResult.answers);
-    assert.deepEqual(saved.reviewQuestionIds, ['g6-hist-part1-qa-2']);
-
-    // Reload matches saved state
-    const reloaded = loadHistoryProgress('shiza');
-    assert.deepEqual(reloaded.reviewQuestionIds, ['g6-hist-part1-qa-2']);
-
-    // Answering correctly clears review ID under policy 'practice-or-exam-correct'
-    const cleared = updateHistoryReviewQuestionIds(
-      reloaded.reviewQuestionIds,
-      [{ questionId: 'g6-hist-part1-qa-2', answer: 'Providing clean drinking water and sanitation facilities', correct: true }],
-      'practice',
-      false
-    );
-    assert.deepEqual(cleared, []);
-
-    // Full exam validation
-    const fullExamAnswers = SHIZA_HISTORY_LESSON.questions.map(q => ({
-      questionId: q.id,
-      answer: q.answer,
-      correct: true
-    }));
-    const examResult: HistoryResult = {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      answers: fullExamAnswers
-    };
-    const savedExam = saveHistoryResult('shiza', examResult);
-    assert.ok(savedExam);
-    assert.equal(savedExam.exam?.answers.length, 33);
-
-    // Rejection of invalid progress
-    assert.equal(isValidHistoryProgress(null, 'shiza'), false);
-    assert.equal(isValidHistoryProgress({}, 'shiza'), false);
-    assert.equal(isValidHistoryProgress({ studentId: 'shiza', lessonId: 'wrong-id' }, 'shiza'), false);
-    assert.equal(isValidHistoryProgress({ studentId: 'shiza', lessonId: 'history-grade-6-compendium', practice: { mode: 'invalid' } }, 'shiza'), false);
-  });
 });

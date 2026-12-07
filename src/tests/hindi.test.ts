@@ -1,4 +1,4 @@
-import { beforeEach, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   checkHindiAnswer,
@@ -9,19 +9,10 @@ import {
   HINDI_SECTIONS,
   SHIZA_HINDI_LESSON
 } from '../data/hindi';
-import {
-  getHindiStorageKey,
-  HindiResult,
-  loadHindiProgress,
-  saveHindiResult
-} from '../utils/hindiStorage';
 
-import { installMockLocalStorage } from './helpers/storage';
 
-const mockStorage = installMockLocalStorage();
 
 describe('Shiza Grade 6 Hindi exam portions', () => {
-  beforeEach(() => mockStorage.clear());
 
   test('covers all supplied revision sections with unique, checkable prompts', () => {
     assert.equal(getHindiLesson('shiza'), SHIZA_HINDI_LESSON);
@@ -71,77 +62,9 @@ describe('Shiza Grade 6 Hindi exam portions', () => {
     assert.equal(checkHindiAnswer(newWord, 'ताजा'), true);
   });
 
-  test('saves exam and practice separately and revisits missed questions', () => {
-    const firstQuestion = SHIZA_HINDI_LESSON.questions[0];
-    const completedAt = '2026-11-04T10:00:00.000Z';
-    const exam: HindiResult = {
-      mode: 'exam',
-      completedAt,
-      answers: SHIZA_HINDI_LESSON.questions.map(question => {
-        const answer = question.id === firstQuestion.id ? 'incorrect answer' : question.answer;
-        return {
-          questionId: question.id,
-          answer,
-          correct: checkHindiAnswer(question, answer)
-        };
-      })
-    };
-
-    const afterExam = saveHindiResult('shiza', exam);
-    assert.ok(afterExam);
-    assert.deepEqual(afterExam.reviewQuestionIds, [firstQuestion.id]);
-    assert.equal(loadHindiProgress('shiza').exam?.answers.length, 74);
-    assert.equal(getHindiStorageKey('shiza'), 'academy_hindi_shiza_v1');
-
-    const practice: HindiResult = {
-      mode: 'practice',
-      completedAt,
-      answers: [{
-        questionId: firstQuestion.id,
-        answer: firstQuestion.answer,
-        correct: true
-      }]
-    };
-    const afterPractice = saveHindiResult('shiza', practice);
-    assert.ok(afterPractice);
-    assert.deepEqual(afterPractice.reviewQuestionIds, []);
-    assert.ok(afterPractice.exam, 'practice does not overwrite the saved exam');
-  });
-
-  test('rejects incomplete exams and retains trusted Gemini feedback for written answers', () => {
-    const firstQuestion = SHIZA_HINDI_LESSON.questions[0];
-    const incomplete: HindiResult = {
-      mode: 'exam',
-      completedAt: '2026-11-04T10:00:00.000Z',
-      answers: [{
-        questionId: firstQuestion.id,
-        answer: firstQuestion.answer,
-        correct: true
-      }]
-    };
-    assert.equal(saveHindiResult('shiza', incomplete), null);
-
-    const written = SHIZA_HINDI_LESSON.questions.find(question => question.id === 'g6-hin-tree-answer-1')!;
-    const practice: HindiResult = {
-      mode: 'practice',
-      completedAt: '2026-11-04T10:00:00.000Z',
-      answers: [{
-        questionId: written.id,
-        answer: 'पेड़ खड़े रहकर मुस्कुराते हैं',
-        correct: true,
-        aiChecked: true,
-        aiFeedback: 'आपने सही बात याद रखी।'
-      }]
-    };
-    const saved = saveHindiResult('shiza', practice);
-    assert.ok(saved);
-    assert.equal(loadHindiProgress('shiza').practice?.answers[0].aiChecked, true);
-    assert.equal(loadHindiProgress('shiza').practice?.answers[0].aiFeedback, 'आपने सही बात याद रखी।');
-  });
 });
 
 describe('Fazia Grade 2 Hindi exam portions', () => {
-  beforeEach(() => mockStorage.clear());
 
   test('covers all 9 revision sections with unique, checkable prompts across 90 questions', () => {
     assert.equal(getHindiLesson('fazia'), FAZIA_HINDI_LESSON);
@@ -277,40 +200,4 @@ describe('Fazia Grade 2 Hindi exam portions', () => {
     assert.equal(checkHindiAnswer(ray, 'किरण'), true);
   });
 
-  test('saves exam and practice progress for Fazia Grade 2 Hindi and isolates review questions', () => {
-    const firstQuestion = FAZIA_HINDI_LESSON.questions[0];
-    const completedAt = '2026-11-09T10:00:00.000Z';
-    const exam: HindiResult = {
-      mode: 'exam',
-      completedAt,
-      answers: FAZIA_HINDI_LESSON.questions.map(question => {
-        const answer = question.id === firstQuestion.id ? 'incorrect answer' : question.answer;
-        return {
-          questionId: question.id,
-          answer,
-          correct: checkHindiAnswer(question, answer)
-        };
-      })
-    };
-
-    const afterExam = saveHindiResult('fazia', exam);
-    assert.ok(afterExam);
-    assert.deepEqual(afterExam.reviewQuestionIds, [firstQuestion.id]);
-    assert.equal(loadHindiProgress('fazia').exam?.answers.length, 90);
-    assert.equal(getHindiStorageKey('fazia'), 'academy_hindi_fazia_v1');
-
-    const practice: HindiResult = {
-      mode: 'practice',
-      completedAt,
-      answers: [{
-        questionId: firstQuestion.id,
-        answer: firstQuestion.answer,
-        correct: true
-      }]
-    };
-    const afterPractice = saveHindiResult('fazia', practice);
-    assert.ok(afterPractice);
-    assert.deepEqual(afterPractice.reviewQuestionIds, []);
-    assert.ok(afterPractice.exam, 'practice does not overwrite the saved exam');
-  });
 });

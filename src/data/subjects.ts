@@ -177,6 +177,5 @@ export function isSubjectAvailableForGrade(subjectId: LearningSubjectId, grade: 
 }
 
 export function getSubjectForView(view: ActiveAppView): LearningSubject | undefined {
-  const normalizedView = (view as string) === 'session' ? 'spell-bee' : view;
-  return LEARNING_SUBJECTS.find(subject => subject.views.includes(normalizedView));
+  return LEARNING_SUBJECTS.find(subject => subject.views.includes(view));
 }

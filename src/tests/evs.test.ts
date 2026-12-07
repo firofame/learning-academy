@@ -1,4 +1,4 @@
-import { beforeEach, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   checkEvsAnswer,
@@ -8,20 +8,10 @@ import {
   EVS_SECTIONS,
   FAZIA_EVS_LESSON
 } from '../data/evs';
-import {
-  getEvsStorageKey,
-  EvsResult,
-  isValidEvsProgress,
-  loadEvsProgress,
-  saveEvsResult
-} from '../utils/evsStorage';
 
-import { installMockLocalStorage } from './helpers/storage';
 
-const mockStorage = installMockLocalStorage();
 
 describe('Fazia Grade 2 EVS curriculum & notebook coverage', () => {
-  beforeEach(() => mockStorage.clear());
 
   test('covers all 5 lessons and 71 questions from the supplied primary notebook', () => {
     assert.equal(getEvsLesson('fazia'), FAZIA_EVS_LESSON);
@@ -115,144 +105,3 @@ describe('Fazia Grade 2 EVS curriculum & notebook coverage', () => {
   });
 });
 
-describe('EVS Progress Storage & Isolation', () => {
-  beforeEach(() => mockStorage.clear());
-
-  test('loads empty progress when no data is saved', () => {
-    const progress = loadEvsProgress('fazia');
-    assert.equal(progress.studentId, 'fazia');
-    assert.equal(progress.lessonId, FAZIA_EVS_LESSON.id);
-    assert.equal(progress.practice, null);
-    assert.equal(progress.exam, null);
-    assert.deepEqual(progress.reviewQuestionIds, []);
-  });
-
-  test('saves and reloads a valid full exam result', () => {
-    const examResult: EvsResult = {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      section: 'all',
-      answers: FAZIA_EVS_LESSON.questions.map((q, idx) => ({
-        questionId: q.id,
-        answer: idx === 0 ? 'wrong answer' : q.answer,
-        correct: idx !== 0 // first question is marked incorrect
-      }))
-    };
-
-    const saved = saveEvsResult('fazia', examResult);
-    assert.ok(saved);
-    assert.deepEqual(saved.reviewQuestionIds, [FAZIA_EVS_LESSON.questions[0].id]);
-
-    const reloaded = loadEvsProgress('fazia');
-    assert.equal(reloaded.exam?.mode, 'exam');
-    assert.equal(reloaded.exam.answers.length, 71);
-    assert.deepEqual(reloaded.reviewQuestionIds, [FAZIA_EVS_LESSON.questions[0].id]);
-  });
-
-  test('saves and reloads a section-specific exam result', () => {
-    const foodQuestions = FAZIA_EVS_LESSON.questions.filter(q => q.section === 'our-food');
-    const sectionResult: EvsResult = {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      section: 'our-food',
-      answers: foodQuestions.map((q, idx) => ({
-        questionId: q.id,
-        answer: idx === 1 ? 'wrong answer' : q.answer,
-        correct: idx !== 1
-      }))
-    };
-
-    const saved = saveEvsResult('fazia', sectionResult);
-    assert.ok(saved);
-    assert.deepEqual(saved.reviewQuestionIds, [foodQuestions[1].id]);
-  });
-
-  test('section exams update reviewQuestionIds: remove newly correct and add newly missed', () => {
-    const foodQuestions = FAZIA_EVS_LESSON.questions.filter(q => q.section === 'our-food');
-    // Step 1: Miss question 1
-    saveEvsResult('fazia', {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      section: 'our-food',
-      answers: foodQuestions.map((q, idx) => ({
-        questionId: q.id,
-        answer: idx === 1 ? 'wrong' : q.answer,
-        correct: idx !== 1
-      }))
-    });
-    assert.deepEqual(loadEvsProgress('fazia').reviewQuestionIds, [foodQuestions[1].id]);
-
-    // Step 2: Retake section exam unaided, answering question 1 correctly, but question 2 incorrectly
-    saveEvsResult('fazia', {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      section: 'our-food',
-      answers: foodQuestions.map((q, idx) => ({
-        questionId: q.id,
-        answer: idx === 2 ? 'wrong' : q.answer,
-        correct: idx !== 2
-      }))
-    });
-    // Question 1 cleared, question 2 added
-    assert.deepEqual(loadEvsProgress('fazia').reviewQuestionIds, [foodQuestions[2].id]);
-  });
-
-  test('assisted correct answers in section exam do not clear review questions', () => {
-    const foodQuestions = FAZIA_EVS_LESSON.questions.filter(q => q.section === 'our-food');
-    // Step 1: Miss question 1
-    saveEvsResult('fazia', {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      section: 'our-food',
-      answers: foodQuestions.map((q, idx) => ({
-        questionId: q.id,
-        answer: idx === 1 ? 'wrong' : q.answer,
-        correct: idx !== 1
-      }))
-    });
-    assert.deepEqual(loadEvsProgress('fazia').reviewQuestionIds, [foodQuestions[1].id]);
-
-    // Step 2: Answer question 1 correctly BUT with assistance (e.g. answer-revealed)
-    saveEvsResult('fazia', {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      section: 'our-food',
-      answers: foodQuestions.map(q => ({
-        questionId: q.id,
-        answer: q.answer,
-        correct: true,
-        ...(q.id === foodQuestions[1].id ? { assistance: ['answer-revealed' as const] } : {})
-      }))
-    });
-    // Question 1 remains in reviewQuestionIds because it was assisted!
-    assert.deepEqual(loadEvsProgress('fazia').reviewQuestionIds, [foodQuestions[1].id]);
-  });
-
-  test('isolates progress by storage key', () => {
-    assert.equal(getEvsStorageKey('fazia'), 'academy_evs_fazia_v1');
-    assert.equal(getEvsStorageKey('shiza'), 'academy_evs_shiza_v1');
-  });
-
-  test('safely handles non-Grade-2 learner without crashing', () => {
-    // Shiza is Grade 6: EVS is not available for her grade
-    assert.equal(isValidEvsProgress({ studentId: 'shiza' }, 'shiza'), false);
-    const shizaProgress = loadEvsProgress('shiza');
-    assert.equal(shizaProgress.studentId, 'shiza');
-    assert.equal(shizaProgress.practice, null);
-    assert.equal(shizaProgress.exam, null);
-
-    const saveResult = saveEvsResult('shiza', {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      answers: []
-    });
-    assert.equal(saveResult, null);
-  });
-
-  test('rejects malformed progress safely', () => {
-    mockStorage.setItem(getEvsStorageKey('fazia'), '{ malformed json');
-    const progress = loadEvsProgress('fazia');
-    assert.equal(progress.practice, null);
-    assert.equal(progress.exam, null);
-  });
-});

@@ -29,9 +29,9 @@ npm run build     # Production build
 
 The suite focuses on curriculum completeness, answer matching (including Malayalam
 and Hindi), learner-facing interactions, grading failures, and learning rules.
-Cross-device regressions live in [sync.test.ts](src/tests/sync.test.ts): both merge engines run
-the same behavioral checks, and client sync is exercised against the real Worker
-and Durable Object code using in-memory storage. These are local tests, not a
+Cross-device regressions live in [sync.test.ts](src/tests/sync.test.ts). The browser and
+the Worker share one merge module ([progressMerge.ts](src/learning/progressMerge.ts)), and
+client sync is exercised against the real Worker and Durable Object code using in-memory storage. These are local tests, not a
 Cloudflare runtime integration test.
 Reward thresholds, calendar streaks, profile isolation, live counters, milestone queues,
 and mock-exam privacy are covered by [rewards.test.ts](src/tests/rewards.test.ts) and

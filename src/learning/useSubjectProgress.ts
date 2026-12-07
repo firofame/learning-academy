@@ -3,12 +3,11 @@ import type { LearningSubjectId, StudentId } from '../types';
 import type { LearningAttempt } from './contracts';
 import { getStudentProfile } from '../data/profiles';
 import { getAvailableSubjectsForGrade } from '../data/subjects';
-import { getNextAppExam, isSubjectUpcomingOrToday, type TimetableEntry } from '../data/timetable';
+import { getNextAppExam, type TimetableEntry } from '../data/timetable';
 import { deriveRevisionProgress, isRevisionRecheckReady } from './revision';
 import { deriveRewardState, type RewardState } from './rewards';
 import { localCalendarDate } from './domain';
 import {
-  getDefaultLearningRepository,
   listLearningAttempts,
   loadRevisionRound,
   type RevisionRoundRecord
@@ -104,19 +103,16 @@ export function useSubjectProgress(
     let active = true;
     setLoading(true);
     setError('');
-    const repository = getDefaultLearningRepository();
     const definitions = availableSubjects.map(subject => ({
       subjectId: subject.id,
       definition: buildSubjectRevision(subject.id, activeStudent)
     }));
 
     void Promise.all([
-      listLearningAttempts(repository, activeStudent),
+      listLearningAttempts(activeStudent),
       Promise.all(definitions.map(async ({ subjectId, definition }): Promise<SubjectRevisionSummary> => {
         try {
-          const round = await loadRevisionRound(
-            repository, activeStudent, subjectId, definition.lessonId
-          );
+          const round = await loadRevisionRound(activeStudent, subjectId, definition.lessonId);
           return {
             subjectId,
             lessonId: definition.lessonId,

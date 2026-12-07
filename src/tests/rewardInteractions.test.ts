@@ -14,7 +14,6 @@ Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true
 });
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
-Object.defineProperty(globalThis, 'indexedDB', { value: undefined, configurable: true });
 
 const { render, fireEvent, cleanup, within, act } = await import('@testing-library/react');
 const { default: App } = await import('../App');
@@ -33,7 +32,7 @@ function makeAttempt(id: string): LearningAttempt {
   return createRevisionAttempts({
     learnerId: 'fazia', subjectId: 'spell-bee', lessonId: 'rewards-ui', mode: 'practice',
     completedAt: new Date().toISOString(),
-    answers: [{ attemptId: id, questionId: id, answer: 'yes', correct: true, prompt: 'Test', referenceAnswer: 'yes' }]
+    answers: [{ attemptId: id, questionId: id, answer: 'yes', correct: true, prompt: 'Test' }]
   })[0];
 }
 
