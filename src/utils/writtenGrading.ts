@@ -1,5 +1,4 @@
 export const GRADING_MODEL = 'gemini-3.5-flash-lite';
-export const ROBOTICS_GRADING_MODEL = GRADING_MODEL;
 export const GEMINI_MODEL_UNAVAILABLE_MESSAGE = 'The configured Gemini 3.5 Flash-Lite model is unavailable. Your answer has not been marked. Please retry later.';
 export const MAX_WRITTEN_ANSWER_LENGTH = 1200;
 
@@ -65,4 +64,3 @@ export async function gradeWrittenAnswer(
   return grade;
 }
 
-export const gradeRoboticsAnswer = gradeWrittenAnswer;

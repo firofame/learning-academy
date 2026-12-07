@@ -34,7 +34,6 @@ export const HINDI_SECTIONS: HindiSection[] = [
   { id: 'essay', label: 'Tree paragraph', nativeLabel: 'पेड़ पर अनुच्छेद' }
 ];
 
-export const SHIZA_HINDI_SECTIONS = HINDI_SECTIONS;
 
 export const FAZIA_HINDI_SECTIONS: HindiSection[] = [
   { id: 'meanings', number: 'I', label: 'Word meanings (Hindi to English)', nativeLabel: 'अर्थ लिखो' },
@@ -310,7 +309,7 @@ export const SHIZA_HINDI_LESSON: HindiLesson = {
   title: 'Grade 6 Hindi Exam Revision',
   examDate: '2026-11-05',
   sourceNote: 'Prepared from the notebook transcription. The page 39 “वचन बदलो” list and one unclear vocabulary entry were not complete, so they are not guessed.',
-  sections: SHIZA_HINDI_SECTIONS,
+  sections: HINDI_SECTIONS,
   poem: [
     'खड़े-खड़े मुसकाते पेड़।',
     'कहीं न आते-जाते पेड़॥',

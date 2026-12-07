@@ -1,4 +1,4 @@
-import { beforeEach, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   checkEnglishAnswer,
@@ -8,20 +8,10 @@ import {
   ENGLISH_SECTIONS,
   SHIZA_ENGLISH_LESSON
 } from '../data/english';
-import {
-  getEnglishStorageKey,
-  EnglishResult,
-  isValidEnglishProgress,
-  loadEnglishProgress,
-  saveEnglishResult
-} from '../utils/englishStorage';
 
-import { installMockLocalStorage } from './helpers/storage';
 
-const mockStorage = installMockLocalStorage();
 
 describe('Shiza Grade 6 English curriculum & study notes coverage', () => {
-  beforeEach(() => mockStorage.clear());
 
   test('covers all 3 units and 56 questions from the supplied classwork notes compendium', () => {
     assert.equal(getEnglishLesson('shiza'), SHIZA_ENGLISH_LESSON);
@@ -107,80 +97,4 @@ describe('Shiza Grade 6 English curriculum & study notes coverage', () => {
     assert.equal(normalizeEnglishAnswer("It's ‘good’"), 'its good');
   });
 
-  test('manages English progress lifecycle and clears review question IDs on correct answer', () => {
-    const questions = SHIZA_ENGLISH_LESSON.questions;
-    const initialProg = loadEnglishProgress('shiza');
-    assert.equal(initialProg.practice, null);
-    assert.equal(initialProg.exam, null);
-    assert.deepEqual(initialProg.reviewQuestionIds, []);
-
-    // 1. First exam with 2 incorrect/assisted questions
-    const firstExam: EnglishResult = {
-      mode: 'exam',
-      completedAt: '2026-11-09T10:00:00Z',
-      answers: questions.map((q, idx) => ({
-        questionId: q.id,
-        answer: q.answer,
-        correct: idx >= 2,
-        assistance: idx === 1 ? ['hint'] : []
-      }))
-    };
-
-    const firstSaved = saveEnglishResult('shiza', firstExam);
-    assert.ok(firstSaved);
-    assert.deepEqual(firstSaved.reviewQuestionIds, [questions[0].id, questions[1].id]);
-
-    // 2. Practice session correctly answering the first missed question
-    const practiceResult: EnglishResult = {
-      mode: 'practice',
-      completedAt: '2026-11-09T11:00:00Z',
-      answers: [
-        {
-          questionId: questions[0].id,
-          answer: questions[0].answer,
-          correct: true,
-          assistance: []
-        }
-      ]
-    };
-
-    const secondSaved = saveEnglishResult('shiza', practiceResult);
-    assert.ok(secondSaved);
-    // questions[0] should be cleared under practice-or-exam-correct policy
-    assert.deepEqual(secondSaved.reviewQuestionIds, [questions[1].id]);
-
-    // Verify persisted state matches
-    const loaded = loadEnglishProgress('shiza');
-    assert.deepEqual(loaded.reviewQuestionIds, [questions[1].id]);
-  });
-
-  test('isolates progress by storage key', () => {
-    assert.equal(getEnglishStorageKey('shiza'), 'academy_english_shiza_v1');
-    assert.equal(getEnglishStorageKey('fazia'), 'academy_english_fazia_v1');
-  });
-
-  test('safely handles non-Grade-6 learner without crashing', () => {
-    assert.throws(() => getEnglishLesson('fazia'), /English is not available for Fazia/);
-    assert.equal(getEnglishLessonForGrade(2), undefined);
-
-    const result: EnglishResult = {
-      mode: 'exam',
-      completedAt: '2026-11-09T12:00:00Z',
-      answers: SHIZA_ENGLISH_LESSON.questions.map(q => ({
-        questionId: q.id,
-        answer: q.answer,
-        correct: true
-      }))
-    };
-
-    assert.equal(saveEnglishResult('fazia', result), null);
-    const prog = loadEnglishProgress('fazia');
-    assert.equal(prog.studentId, 'fazia');
-  });
-
-  test('rejects malformed progress safely', () => {
-    assert.equal(isValidEnglishProgress(null, 'shiza'), false);
-    assert.equal(isValidEnglishProgress({ studentId: 'fazia' }, 'shiza'), false);
-    assert.equal(isValidEnglishProgress({ studentId: 'shiza', lessonId: 'wrong' }, 'shiza'), false);
-  });
 });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
@@ -11,18 +11,8 @@ import {
   SHIZA_MORAL_SCIENCE_LESSON,
   normalizeMoralScienceAnswer
 } from '../data/moralScience';
-import {
-  getMoralScienceStorageKey,
-  isValidMoralScienceProgress,
-  loadMoralScienceProgress,
-  MoralScienceResult,
-  saveMoralScienceResult,
-  updateMoralScienceReviewQuestionIds
-} from '../utils/moralScienceStorage';
 
-import { installMockLocalStorage } from './helpers/storage';
 
-const mockStorage = installMockLocalStorage();
 
 /** The teacher's own notes, used to check that nothing in the app drifts from them. */
 const teacherNotes = readFileSync(
@@ -31,7 +21,6 @@ const teacherNotes = readFileSync(
 ).replace(/\s+/g, ' ');
 
 describe('Fazia Grade 2 Moral Science curriculum & revision notes coverage', () => {
-  beforeEach(() => mockStorage.clear());
 
   test('covers both lessons and every question from the supplied study notes', () => {
     assert.equal(getMoralScienceLesson('fazia'), FAZIA_MORAL_SCIENCE_LESSON);
@@ -148,68 +137,4 @@ describe('Fazia Grade 2 Moral Science curriculum & revision notes coverage', () 
     assert.equal(normalizeMoralScienceAnswer('Hand–made flag!'), 'hand-made flag');
   });
 
-  test('manages Moral Science progress in local storage with validation and session support', () => {
-    assert.equal(getMoralScienceStorageKey('fazia'), 'academy_moral-science_fazia_v1');
-    assert.equal(getMoralScienceStorageKey('shiza'), 'academy_moral-science_shiza_v1');
-
-    const initial = loadMoralScienceProgress('fazia');
-    assert.equal(initial.studentId, 'fazia');
-    assert.equal(initial.lessonId, 'moral-science-grade-2-lessons-1-2');
-    assert.equal(initial.practice, null);
-    assert.equal(initial.exam, null);
-    assert.deepEqual(initial.reviewQuestionIds, []);
-
-    const practiceResult: MoralScienceResult = {
-      mode: 'practice',
-      completedAt: new Date().toISOString(),
-      answers: [
-        { questionId: 'g2-ms-l1-fill-1', answer: '26th', correct: true },
-        { questionId: 'g2-ms-l1-tf-3', answer: 'False', correct: false }
-      ]
-    };
-    const saved = saveMoralScienceResult('fazia', practiceResult);
-    assert.ok(saved);
-    assert.deepEqual(saved.practice?.answers, practiceResult.answers);
-    assert.deepEqual(saved.reviewQuestionIds, ['g2-ms-l1-tf-3']);
-
-    const cleared = updateMoralScienceReviewQuestionIds(
-      loadMoralScienceProgress('fazia').reviewQuestionIds,
-      [{ questionId: 'g2-ms-l1-tf-3', answer: 'False', correct: true }],
-      'practice',
-      false
-    );
-    assert.deepEqual(cleared, []);
-
-    const fullExamAnswers = FAZIA_MORAL_SCIENCE_LESSON.questions.map(q => ({
-      questionId: q.id,
-      answer: q.answer,
-      correct: true
-    }));
-    const savedExam = saveMoralScienceResult('fazia', {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      answers: fullExamAnswers
-    });
-    assert.ok(savedExam);
-    assert.equal(savedExam.exam?.answers.length, 22);
-
-    assert.equal(isValidMoralScienceProgress(null, 'fazia'), false);
-    assert.equal(isValidMoralScienceProgress({}, 'fazia'), false);
-    assert.equal(isValidMoralScienceProgress({ studentId: 'fazia', lessonId: 'wrong-id' }, 'fazia'), false);
-    assert.equal(isValidMoralScienceProgress({ studentId: 'fazia', lessonId: 'moral-science-grade-2-lessons-1-2', practice: { mode: 'invalid' } }, 'fazia'), false);
-  });
-
-  test('loads Grade 6 Moral Science progress and rejects an invalid empty exam result', () => {
-    assert.equal(isValidMoralScienceProgress({ studentId: 'shiza' }, 'shiza'), false);
-    const shizaProgress = loadMoralScienceProgress('shiza');
-    assert.equal(shizaProgress.studentId, 'shiza');
-    assert.equal(shizaProgress.practice, null);
-    assert.equal(shizaProgress.exam, null);
-
-    assert.equal(saveMoralScienceResult('shiza', {
-      mode: 'exam',
-      completedAt: new Date().toISOString(),
-      answers: []
-    }), null);
-  });
 });

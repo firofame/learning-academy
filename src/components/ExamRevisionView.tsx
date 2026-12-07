@@ -4,7 +4,7 @@ import type { AssistanceKind, AttemptOutcome, LearningAttempt, RevisionAttemptKi
 import { canScheduleRevisionRecheck, deriveRevisionProgress, interleaveItems, isRevisionRecheckReady, selectRevisionBatch, type RevisionStep } from '../learning/revision';
 import { createRevisionAttempts, recordRevisionAnswerAttempt } from '../learning/attemptRecords';
 import {
-  getDefaultLearningRepository, listLearningAttempts, loadRevisionRound, saveRevisionRound,
+  listLearningAttempts, loadRevisionRound, saveRevisionRound,
   type RevisionRoundRecord
 } from '../learning/persistence';
 import { getStudentProfile } from '../data/profiles';
@@ -58,13 +58,6 @@ export interface RevisionResponse {
   skipped?: boolean;
 }
 
-export interface RevisionSessionResult {
-  mode: 'practice' | 'exam';
-  section: string;
-  completedAt: string;
-  answers: RevisionResponse[];
-}
-
 interface RevisionDraft {
   revisionRoundId: string;
   batchId: string;
@@ -92,7 +85,6 @@ export interface ExamRevisionViewProps {
   onSessionSizeChange: (size: number) => void;
   allowSectionAssessment?: boolean;
   speechAudio: boolean;
-  onComplete?: (result: RevisionSessionResult) => boolean | Promise<boolean>;
   onExamActiveChange?: (active: boolean) => void;
 }
 
@@ -160,28 +152,9 @@ const CelebrationConfetti: React.FC = () => (
   </div>
 );
 
-function isAssistance(value: unknown): value is AssistanceKind {
-  return ['answer-revealed', 'tile-helper', 'hint', 'read-aloud', 'other'].includes(String(value));
-}
-
-function isRevisionResponse(value: unknown): value is RevisionResponse {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const item = value as Record<string, unknown>;
-  return typeof item.questionId === 'string' && typeof item.answer === 'string' &&
-    ['correct', 'incorrect', 'skipped', 'ungraded'].includes(String(item.outcome)) &&
-    ['initial', 'correction', 'recheck', 'exam'].includes(String(item.attemptKind)) &&
-    Array.isArray(item.assistance) && item.assistance.every(isAssistance) &&
-    typeof item.attemptId === 'string' && typeof item.attemptedAt === 'string' &&
-    Number.isFinite(Date.parse(item.attemptedAt)) &&
-    (item.aiChecked === undefined || typeof item.aiChecked === 'boolean') &&
-    (item.aiFeedback === undefined || typeof item.aiFeedback === 'string') &&
-    (item.feedback === undefined || typeof item.feedback === 'string') &&
-    (item.skipped === undefined || typeof item.skipped === 'boolean');
-}
-
 export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
   learnerId, subjectId, lessonId, title, description, questions, sessionSize, onSessionSizeChange,
-  allowSectionAssessment = false, speechAudio, onComplete, onExamActiveChange
+  allowSectionAssessment = false, speechAudio, onExamActiveChange
 }) => {
   const profile = getStudentProfile(learnerId);
   const subject = LEARNING_SUBJECTS.find(item => item.id === subjectId);
@@ -197,7 +170,6 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
   const [showHelp, setShowHelp] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
-  const [savedResult, setSavedResult] = useState<boolean | null>(null);
   const [storageMessage, setStorageMessage] = useState('');
   const abortController = useRef<AbortController | null>(null);
   const promptRef = useRef<HTMLHeadingElement>(null);
@@ -288,10 +260,9 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    const repository = getDefaultLearningRepository();
     void Promise.all([
-      loadRevisionRound(repository, learnerId, subjectId, lessonId),
-      listLearningAttempts(repository, learnerId)
+      loadRevisionRound(learnerId, subjectId, lessonId),
+      listLearningAttempts(learnerId)
     ]).then(([savedRound, savedAttempts]) => {
       if (!active) return;
       if (savedRound && (savedRound.questionIds.length !== questions.length ||
@@ -332,13 +303,12 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
       learnerId,
       subjectId,
       lessonId,
-      contentVersion: 'v1',
       startedAt: new Date().toISOString(),
       questionIds: questions.map(question => question.id)
     };
     setRound(next);
     try {
-      await saveRevisionRound(getDefaultLearningRepository(), next);
+      await saveRevisionRound(next);
       setStorageMessage('');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Unable to save this revision round.';
@@ -413,7 +383,6 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
     );
     setSession(next);
     setShowHelp(false);
-    setSavedResult(null);
     setError('');
     setScreen('session');
   };
@@ -477,7 +446,6 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
         skipped,
         ungraded: outcome === 'ungraded',
         prompt: currentQuestion.prompt,
-        referenceAnswer: currentQuestion.answer,
         explanation: currentQuestion.explanation,
         provenance: currentQuestion.provenance,
         attemptId,
@@ -513,36 +481,33 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
       ],
       activeAttemptId: outcome === 'ungraded' ? attemptId : null
     } : previous);
-    if (typeof indexedDB !== 'undefined') {
-      try {
-        await recordRevisionAnswerAttempt({
-          learnerId, subjectId, lessonId, mode: session.mode,
-          answer: {
-            questionId: currentQuestion.id,
-            answer: input,
-            correct: outcome === 'correct',
-            skipped,
-            ungraded: outcome === 'ungraded',
-            prompt: currentQuestion.prompt,
-            referenceAnswer: currentQuestion.answer,
-            explanation: currentQuestion.explanation,
-            provenance: currentQuestion.provenance,
-            attemptId,
-            attemptedAt,
-            assistance: assistanceOverride ?? session.assistance,
-            aiChecked: grade?.source === 'ai',
-            aiFeedback: grade?.feedback,
-            revisionRoundId: session.revisionRoundId,
-            revisionBatchId: session.batchId,
-            revisionAttemptKind: currentStep.attemptKind,
-            responseFormat: currentQuestion.responseFormat,
-            revisionSequence
-          }
-        });
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : 'The revision answer was checked but could not be saved.';
-        setStorageMessage(message);
-      }
+    try {
+      await recordRevisionAnswerAttempt({
+        learnerId, subjectId, lessonId, mode: session.mode,
+        answer: {
+          questionId: currentQuestion.id,
+          answer: input,
+          correct: outcome === 'correct',
+          skipped,
+          ungraded: outcome === 'ungraded',
+          prompt: currentQuestion.prompt,
+          explanation: currentQuestion.explanation,
+          provenance: currentQuestion.provenance,
+          attemptId,
+          attemptedAt,
+          assistance: assistanceOverride ?? session.assistance,
+          aiChecked: grade?.source === 'ai',
+          aiFeedback: grade?.feedback,
+          revisionRoundId: session.revisionRoundId,
+          revisionBatchId: session.batchId,
+          revisionAttemptKind: currentStep.attemptKind,
+          responseFormat: currentQuestion.responseFormat,
+          revisionSequence
+        }
+      });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'The revision answer was checked but could not be saved.';
+      setStorageMessage(message);
     }
     return response;
   };
@@ -604,33 +569,7 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
     if (!completedSession) return;
     setScreen('summary');
     setShowHelp(false);
-    setSavedResult(null);
     if (speechAudio) void audioService.playFeedback('complete');
-    try {
-      const outcome = onComplete?.({
-        mode: completedSession.mode,
-        section: completedSession.section,
-        completedAt: new Date().toISOString(),
-        answers: completedSession.answers
-      });
-      if (outcome instanceof Promise) {
-        outcome
-          .then(saved => setSavedResult(saved))
-          .catch(cause => {
-            const message = cause instanceof Error ? cause.message : 'Unable to save the revision result.';
-            setStorageMessage(message);
-            emitStorageError(message);
-            setSavedResult(false);
-          });
-      } else {
-        setSavedResult(outcome ?? null);
-      }
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Unable to save the revision result.';
-      setStorageMessage(message);
-      emitStorageError(message);
-      setSavedResult(false);
-    }
   };
 
   function moveToNext(latestResponse?: RevisionResponse) {
@@ -727,37 +666,6 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
 
   const restartAsNewRound = async () => {
     await startRevision(true);
-  };
-
-  const retrySaveResult = () => {
-    if (!session) return;
-    setSavedResult(null);
-    setStorageMessage('');
-    try {
-      const outcome = onComplete?.({
-        mode: session.mode,
-        section: session.section,
-        completedAt: new Date().toISOString(),
-        answers: session.answers
-      });
-      if (outcome instanceof Promise) {
-        outcome
-          .then(saved => setSavedResult(saved))
-          .catch(cause => {
-            const message = cause instanceof Error ? cause.message : 'Unable to save the revision result.';
-            setStorageMessage(message);
-            emitStorageError(message);
-            setSavedResult(false);
-          });
-      } else {
-        setSavedResult(outcome ?? null);
-      }
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Unable to save the revision result.';
-      setStorageMessage(message);
-      emitStorageError(message);
-      setSavedResult(false);
-    }
   };
 
   if (!loaded) {
@@ -1201,7 +1109,6 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
               })}
             </div>
           )}
-          {savedResult !== null && <p role="status" className="text-sm text-slate-700">{savedResult ? 'Result saved on this device.' : 'The result could not be saved. Retry saving it below.'}</p>}
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <button type="button" className={buttonPrimary} onClick={() => { setScreen('overview'); setSession(null); setError(''); }}>
               Return to revision
@@ -1215,9 +1122,6 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
               <button type="button" className={buttonSecondary} onClick={() => { setSession(null); beginRecheckBatch('all'); }}>
                 Recheck mistakes ({readyRecheckCount})
               </button>
-            )}
-            {savedResult === false && onComplete && (
-              <button type="button" className={buttonSecondary} onClick={retrySaveResult}>Retry saving result</button>
             )}
             {session.mode === 'practice' && canStartNewRound && (
               <button type="button" className={buttonSecondary} onClick={() => void restartAsNewRound()}>

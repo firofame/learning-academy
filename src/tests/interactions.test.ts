@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { JSDOM } from 'jsdom';
-import type { ExamRevisionViewProps, RevisionQuestion, RevisionResponse } from '../components/ExamRevisionView';
-import type { LearningRecord } from '../learning/persistence';
+import type { RevisionQuestion } from '../components/ExamRevisionView';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost' });
 Object.assign(globalThis, {
@@ -14,7 +13,6 @@ Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true
 });
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
-Object.defineProperty(globalThis, 'indexedDB', { value: undefined, configurable: true });
 
 const { render, fireEvent, cleanup, waitFor, act } = await import('@testing-library/react');
 const { default: App } = await import('../App');
@@ -25,13 +23,8 @@ const { getAvailableSubjectsForGrade } = await import('../data/subjects');
 const { getRoboticsLesson } = await import('../data/robotics');
 const { ACTIVE_PROFILE_KEY, DEFAULT_SETTINGS, SETTINGS_KEY } = await import('../utils/appStorage');
 const { buildSubjectRevision } = await import('../learning/subjectRevision');
-const { loadRoboticsProgress } = await import('../utils/roboticsStorage');
-const { loadMathsProgress } = await import('../utils/mathsStorage');
-const { loadMalayalamProgress } = await import('../utils/malayalamStorage');
-const { loadEvsProgress } = await import('../utils/evsStorage');
-const { loadBiologyProgress } = await import('../utils/biologyStorage');
 const { audioService } = await import('../utils/audio');
-const { getDefaultLearningRepository, listLearningAttempts } = await import('../learning/persistence');
+const { listLearningAttempts } = await import('../learning/persistence');
 
 const settings = { ...DEFAULT_SETTINGS, speechAudio: false };
 
@@ -63,7 +56,6 @@ function renderRevision(
     sessionSize?: number;
     allowSectionAssessment?: boolean;
     speechAudio?: boolean;
-    onComplete?: ExamRevisionViewProps['onComplete'];
   } = {}
 ) {
   return render(React.createElement(ExamRevisionView, {
@@ -76,8 +68,7 @@ function renderRevision(
     sessionSize: options.sessionSize ?? 5,
     onSessionSizeChange: () => {},
     speechAudio: options.speechAudio ?? false,
-    ...(options.allowSectionAssessment ? { allowSectionAssessment: true } : {}),
-    ...(options.onComplete ? { onComplete: options.onComplete } : {})
+    ...(options.allowSectionAssessment ? { allowSectionAssessment: true } : {})
   }));
 }
 
@@ -173,11 +164,6 @@ afterEach(() => {
 
   test('the subjects home view merges progress and renders revision coverage and learning history', async () => {
     mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-10T03:30:00Z') });
-    const { ParentDashboard, default: ParentDashboardDefault } = await import('../components/ParentDashboard');
-    const { ProgressDashboard, default: ProgressDashboardDefault } = await import('../components/ProgressDashboard');
-    assert.equal(ParentDashboard, ProgressDashboard);
-    assert.equal(ParentDashboardDefault, ProgressDashboardDefault);
-
     const view = render(React.createElement(App));
     // Header no longer contains standalone Progress button
     assert.equal(view.queryByRole('button', { name: 'Progress' }), null);
@@ -258,26 +244,6 @@ afterEach(() => {
     assert.equal(switchedStudent, 'shiza');
   });
 
-  test('AudioEngine properties synchronize speechAudio and slowSpeech with legacy aliases', () => {
-    audioService.speechAudio = false;
-    assert.equal(audioService.speechEnabled, false);
-    audioService.speechEnabled = true;
-    assert.equal(audioService.speechAudio, true);
-
-    audioService.slowSpeech = true;
-    assert.equal(audioService.slowMode, true);
-    audioService.slowMode = false;
-    assert.equal(audioService.slowSpeech, false);
-  });
-
-  test('getSubjectForView normalizes legacy session view to spell-bee and leaves non-subject views undefined', async () => {
-    const { getSubjectForView } = await import('../data/subjects');
-    assert.equal(getSubjectForView('spell-bee')?.id, 'spell-bee');
-    assert.equal(getSubjectForView('session' as any)?.id, 'spell-bee');
-    assert.equal(getSubjectForView('parent' as any), undefined);
-    assert.equal(getSubjectForView('progress'), undefined);
-  });
-
   test('added Malayalam portions stay recall-first and exact multiple meanings need no online grading', async t => {
     const fetcher = t.mock.method(globalThis, 'fetch', async () => {
       throw new Error('Exact multiple meanings must be checked locally.');
@@ -329,15 +295,10 @@ afterEach(() => {
         : Response.json({ correct: true, feedback: 'ശരിയായ ആശയം പറഞ്ഞു.' });
     };
     t.mock.method(globalThis, 'fetch', fetcher);
-    const completed: RevisionResponse[][] = [];
     const view = render(React.createElement(ExamRevisionView, {
       ...definition, questions: [item],
       learnerId: 'shiza', subjectId: 'malayalam', sessionSize: 1,
-      onSessionSizeChange: () => {}, speechAudio: false,
-      onComplete: result => {
-        completed.push(result.answers);
-        return definition.onComplete?.(result) ?? false;
-      }
+      onSessionSizeChange: () => {}, speechAudio: false
     }));
     await view.findByRole('region', { name: 'Revision overview' });
     fireEvent.click(view.getByRole('button', { name: 'Start revision' }));
@@ -347,45 +308,18 @@ afterEach(() => {
     await view.findByText('Automatic checking is unavailable. Your answer has not been marked. Please retry.');
     assert.equal((input as HTMLTextAreaElement).value, submitted);
     assert.equal(view.queryByText('Let’s review this answer.'), null);
-    assert.equal(loadMalayalamProgress('shiza').practice, null);
+    assert.ok((await listLearningAttempts('shiza')).every(attempt => attempt.outcome === 'ungraded'));
     fireEvent.click(view.getByRole('button', { name: 'Check answer' }));
     await view.findByText('ശരിയായ ആശയം പറഞ്ഞു.');
     fireEvent.click(view.getByRole('button', { name: 'Finish this batch' }));
     await view.findByRole('heading', { name: 'Revision batch complete' });
     assert.equal(calls, 2);
-    assert.equal(completed.length, 1);
-    assert.equal(completed[0].length, 1);
-    assert.equal(completed[0][0].outcome, 'correct');
-    assert.equal(loadMalayalamProgress('shiza').practice?.answers.length, 1);
-    assert.equal(loadMalayalamProgress('shiza').practice?.answers[0].aiChecked, true);
-    assert.equal(loadMalayalamProgress('fazia').practice, null);
-  });
-
-  test('legacy subject summaries keep the initial result after an immediate correction and recheck', () => {
-    const definition = buildSubjectRevision('robotics', 'fazia', '');
-    if (!definition.onComplete) throw new Error('Robotics revision must save its completed result.');
-    const questionId = getRoboticsLesson('fazia').questions[0].id;
-    const answers: RevisionResponse[] = [
-      {
-        questionId, answer: 'not yet', outcome: 'incorrect', attemptKind: 'initial',
-        assistance: [], attemptId: 'initial-attempt', attemptedAt: '2026-11-04T10:00:00.000Z'
-      },
-      {
-        questionId, answer: 'corrected answer', outcome: 'correct', attemptKind: 'correction',
-        assistance: ['answer-revealed'], attemptId: 'correction-attempt', attemptedAt: '2026-11-04T10:01:00.000Z'
-      },
-      {
-        questionId, answer: 'corrected answer', outcome: 'correct', attemptKind: 'recheck',
-        assistance: [], attemptId: 'recheck-attempt', attemptedAt: '2026-11-04T10:05:00.000Z'
-      }
-    ];
-
-    assert.equal(definition.onComplete({
-      mode: 'practice', section: 'all', completedAt: '2026-11-04T10:05:00.000Z', answers
-    }), true);
-    const savedAnswer = loadRoboticsProgress('fazia').practice?.answers[0];
-    assert.equal(savedAnswer?.attemptId, 'initial-attempt');
-    assert.equal(savedAnswer?.correct, false);
+    const saved = await listLearningAttempts('shiza');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].outcome, 'correct');
+    assert.equal(saved[0].gradingSource, 'ai');
+    assert.equal(saved[0].feedback, 'ശരിയായ ആശയം പറഞ്ഞു.');
+    assert.deepEqual(await listLearningAttempts('fazia'), []);
   });
 
   test('a correction does not erase the first mistake and a later unaided recheck resolves it', async () => {
@@ -490,17 +424,10 @@ afterEach(() => {
   });
 
   test('mock exam hides answers until completion and records skips in the result', async () => {
-    const completed: Parameters<NonNullable<ExamRevisionViewProps['onComplete']>>[0][] = [];
     const view = renderRevision([
       question('q1', 'first answer'),
       question('q2', 'second answer')
-    ], {
-      allowSectionAssessment: true,
-      onComplete: result => {
-        completed.push(result);
-        return true;
-      }
-    });
+    ], { allowSectionAssessment: true });
 
     await view.findByRole('region', { name: 'Revision overview' });
     fireEvent.click(view.getByRole('button', { name: 'Optional full mock exam' }));
@@ -517,22 +444,16 @@ afterEach(() => {
     assert.ok(view.getByText((_, element) =>
       element?.tagName === 'P' && element.textContent?.replace(/\s+/g, ' ').trim() === 'Answer: first answer'
     ));
-    assert.equal(completed.length, 1);
-    assert.equal(completed[0].mode, 'exam');
-    assert.deepEqual(completed[0].answers.map(answer => answer.outcome), ['skipped', 'correct']);
+    const saved = await listLearningAttempts('fazia');
+    assert.ok(saved.every(attempt => attempt.sessionMode === 'exam'));
+    assert.deepEqual(saved.map(attempt => attempt.outcome), ['skipped', 'correct']);
   });
 
   test('save and exit resumes the same batch with its feedback and unfinished answer', async () => {
-    const completed: Parameters<NonNullable<ExamRevisionViewProps['onComplete']>>[0][] = [];
     const view = renderRevision([
       question('q1', 'first answer'),
       question('q2', 'second answer')
-    ], {
-      onComplete: result => {
-        completed.push(result);
-        return true;
-      }
-    });
+    ]);
 
     await view.findByRole('region', { name: 'Revision overview' });
     fireEvent.click(view.getByRole('button', { name: 'Start revision' }));
@@ -559,9 +480,9 @@ afterEach(() => {
     fireEvent.click(view.getByRole('button', { name: 'Finish this batch' }));
     await view.findByRole('heading', { name: 'Revision batch complete' });
 
-    assert.equal(completed.length, 1);
-    assert.deepEqual(completed[0].answers.map(answer => answer.outcome), ['correct', 'correct']);
-    assert.equal(completed[0].answers[0].attemptId.split(':')[0], completed[0].answers[1].attemptId.split(':')[0]);
+    const saved = await listLearningAttempts('fazia');
+    assert.deepEqual(saved.map(attempt => attempt.outcome), ['correct', 'correct']);
+    assert.equal(saved[0].revisionBatchId, saved[1].revisionBatchId);
     fireEvent.click(view.getByRole('button', { name: 'Return to revision' }));
     assert.equal(view.queryByRole('button', { name: 'Resume current session' }), null);
   });
@@ -591,10 +512,9 @@ afterEach(() => {
 
     await view.findByRole('heading', { name: 'Mock exam complete' });
     assert.ok(view.getByText(`${questions.length} correct of ${questions.length} checked`));
-    assert.ok(view.getByText('Result saved on this device.'));
     assert.equal(view.queryByText('Not checked'), null);
     assert.equal(speak.mock.callCount(), questions.length);
-    const savedAttempts = await listLearningAttempts(getDefaultLearningRepository(), 'fazia');
+    const savedAttempts = await listLearningAttempts('fazia');
     const examAttempts = savedAttempts.filter(a => a.sessionMode === 'exam');
     assert.equal(examAttempts.length, questions.length);
     assert.ok(examAttempts.every(answer => answer.outcome === 'correct' && answer.assistance?.includes('read-aloud')));
@@ -620,7 +540,6 @@ afterEach(() => {
   for (const finish of ['check', 'skip'] as const) {
     test(`a failed exam check can ${finish === 'check' ? 'be retried' : 'be skipped'} without retaining an ungraded duplicate`, async () => {
       let checks = 0;
-      const completed: Parameters<NonNullable<ExamRevisionViewProps['onComplete']>>[0][] = [];
       const view = renderRevision([
         question('q1', 'first answer'),
         question('q2', 'second answer', {
@@ -630,12 +549,7 @@ afterEach(() => {
             return { correct: true, source: 'ai', feedback: 'Correct idea.' };
           }
         })
-      ], {
-        onComplete: result => {
-          completed.push(result);
-          return result.answers.every(answer => answer.outcome !== 'ungraded');
-        }
-      });
+      ]);
 
       await view.findByRole('region', { name: 'Revision overview' });
       fireEvent.click(view.getByRole('button', { name: 'Optional full mock exam' }));
@@ -648,212 +562,13 @@ afterEach(() => {
       fireEvent.click(view.getByRole('button', { name: finish === 'check' ? 'Save answer and continue' : 'I don’t know yet' }));
 
       await view.findByRole('heading', { name: 'Mock exam complete' });
-      assert.ok(view.getByText('Result saved on this device.'));
       assert.equal(view.queryByText('Not checked'), null);
-      assert.equal(completed.length, 1);
-      assert.deepEqual(completed[0].answers.map(answer => answer.outcome), ['correct', finish === 'check' ? 'correct' : 'skipped']);
-      assert.equal(new Set(completed[0].answers.map(answer => answer.attemptId)).size, 2);
+      const saved = await listLearningAttempts('fazia');
+      assert.deepEqual(saved.map(attempt => attempt.outcome), ['correct', finish === 'check' ? 'correct' : 'skipped']);
+      assert.equal(new Set(saved.map(attempt => attempt.attemptId)).size, 2);
       assert.equal(checks, finish === 'check' ? 2 : 1);
     });
   }
-
-  test('Spell Bee completion updates only the learner attempts, preserves first attempts, and is safe to retry', async () => {
-    const definition = buildSubjectRevision('spell-bee', 'fazia', '');
-    assert.ok(definition.onComplete, 'Spell Bee must save its attempts on completion.');
-    const [first, second] = definition.questions;
-    const answers: RevisionResponse[] = [
-      {
-        questionId: first.id, answer: 'not yet', outcome: 'incorrect', attemptKind: 'initial',
-        assistance: [], attemptId: 'spelling-initial', attemptedAt: '2026-11-04T10:00:00.000Z'
-      },
-      {
-        questionId: first.id, answer: first.answer, outcome: 'correct', attemptKind: 'correction',
-        assistance: ['answer-revealed'], attemptId: 'spelling-correction', attemptedAt: '2026-11-04T10:01:00.000Z'
-      },
-      {
-        questionId: first.id, answer: first.answer, outcome: 'correct', attemptKind: 'recheck',
-        assistance: [], attemptId: 'spelling-recheck', attemptedAt: '2026-11-04T10:05:00.000Z'
-      },
-      {
-        questionId: second.id, answer: second.answer, outcome: 'ungraded', attemptKind: 'initial',
-        assistance: [], attemptId: 'spelling-second', attemptedAt: '2026-11-04T10:06:00.000Z'
-      }
-    ];
-    const result = { mode: 'practice' as const, section: 'all', completedAt: '2026-11-04T10:06:00.000Z', answers };
-
-    assert.equal(await definition.onComplete({ ...result, answers: [] }), false);
-    assert.equal(await definition.onComplete(result), false);
-    assert.deepEqual(await listLearningAttempts(getDefaultLearningRepository(), 'fazia'), []);
-    answers[3] = { ...answers[3], outcome: 'skipped', answer: '', skipped: true };
-    assert.equal(await definition.onComplete(result), true);
-    assert.equal(await definition.onComplete(result), true);
-    const savedAttempts = await listLearningAttempts(getDefaultLearningRepository(), 'fazia');
-    const firstSaved = savedAttempts.find(a => a.questionId === first.id);
-    const secondSaved = savedAttempts.find(a => a.questionId === second.id);
-    assert.ok(firstSaved);
-    assert.equal(firstSaved.outcome, 'incorrect');
-    assert.equal(firstSaved.submittedAnswer, 'not yet');
-    assert.equal(firstSaved.sessionMode, 'practice');
-    assert.ok(secondSaved);
-    assert.equal(secondSaved.outcome, 'skipped');
-    assert.deepEqual(await listLearningAttempts(getDefaultLearningRepository(), 'shiza'), []);
-  });
-
-  test('Spell Bee exam summaries keep assisted answers in metadata without unaided credit', async () => {
-    const definition = buildSubjectRevision('spell-bee', 'shiza', '');
-    assert.ok(definition.onComplete);
-    const answers: RevisionResponse[] = definition.questions.slice(0, 2).map((item, index) => ({
-      questionId: item.id, answer: item.answer, outcome: 'correct', attemptKind: 'exam',
-      assistance: index === 0 ? [] : ['read-aloud'], attemptId: `spell-exam-${index}`,
-      attemptedAt: '2026-11-04T10:00:00.000Z'
-    }));
-    assert.equal(await definition.onComplete({
-      mode: 'exam', section: 'all', completedAt: '2026-11-04T10:00:00.000Z', answers
-    }), true);
-    const shizaAttempts = await listLearningAttempts(getDefaultLearningRepository(), 'shiza');
-    const unaided = shizaAttempts.find(a => a.attemptId === answers[0].attemptId);
-    const assisted = shizaAttempts.find(a => a.attemptId === answers[1].attemptId);
-    assert.ok(unaided);
-    assert.ok(assisted);
-    assert.equal(unaided.sessionMode, 'exam');
-    assert.deepEqual(unaided.assistance, []);
-    assert.equal(assisted.sessionMode, 'exam');
-    assert.deepEqual(assisted.assistance, ['read-aloud']);
-  });
-
-  test('Spell Bee save failure remains retryable without counting already saved words twice', async t => {
-    const definition = buildSubjectRevision('spell-bee', 'fazia', '');
-    assert.ok(definition.onComplete);
-    const answers: RevisionResponse[] = definition.questions.slice(0, 2).map((item, index) => ({
-      questionId: item.id, answer: item.answer, outcome: 'correct', attemptKind: 'exam',
-      assistance: [], attemptId: `spell-retry-${index}`, attemptedAt: '2026-11-04T10:00:00.000Z'
-    }));
-    const result = { mode: 'exam' as const, section: 'all', completedAt: '2026-11-04T10:00:00.000Z', answers };
-    let writes = 0;
-    const repo = getDefaultLearningRepository();
-    const originalPut = repo.put.bind(repo);
-    const mockPut = t.mock.method(repo, 'put', function (record: LearningRecord) {
-      if (record.kind === 'attempt' && ++writes === 2) {
-        return Promise.reject(new Error('QuotaExceededError'));
-      }
-      return originalPut(record);
-    });
-
-    const completionPromise = definition.onComplete(result);
-    assert.ok(completionPromise instanceof Promise, 'completion handler should return a promise');
-    assert.equal(await completionPromise, false, 'completion handler reports failure on asynchronous rejection');
-    const firstWriteAttempts = await listLearningAttempts(getDefaultLearningRepository(), 'fazia');
-    assert.equal(firstWriteAttempts.length, 1, 'only first attempt is stored before failure');
-    assert.equal(firstWriteAttempts[0].attemptId, answers[0].attemptId);
-
-    mockPut.mock.restore();
-    assert.equal(await definition.onComplete(result), true, 'retry successfully persists');
-    const faziaAttempts = await listLearningAttempts(getDefaultLearningRepository(), 'fazia');
-    assert.equal(faziaAttempts.length, 2, 'both attempts are persisted');
-    assert.ok(answers.every(answer => faziaAttempts.some(a => a.attemptId === answer.attemptId)));
-    assert.equal(faziaAttempts.filter(a => a.attemptId === answers[0].attemptId).length, 1, 'previously persisted attempts are not duplicated');
-    assert.equal(faziaAttempts.filter(a => a.attemptId === answers[1].attemptId).length, 1, 'retried attempt is recorded once');
-
-    // Verify the UI doesn't report success before persistence completes and supports retry on rejection
-    let delayedResolve: (() => void) | undefined;
-    const delayedPromise = new Promise<void>(resolve => {
-      delayedResolve = resolve;
-    });
-    let delayedRetryResolve: (() => void) | undefined;
-    const delayedRetryPromise = new Promise<void>(resolve => {
-      delayedRetryResolve = resolve;
-    });
-    let uiWrites = 0;
-    let failSecondAttempt = true;
-    const uiMockPut = t.mock.method(repo, 'put', function (record: LearningRecord) {
-      if (record.kind === 'attempt') {
-        uiWrites++;
-        if (uiWrites === 1) {
-          return delayedPromise.then(() => originalPut(record));
-        }
-        if (uiWrites === 2 && failSecondAttempt) {
-          return Promise.reject(new Error('QuotaExceededError'));
-        }
-        if (uiWrites === 3) {
-          return delayedRetryPromise.then(() => originalPut(record));
-        }
-      }
-      return originalPut(record);
-    });
-
-    const [firstWord, secondWord] = definition.questions;
-    const view = render(React.createElement(ExamRevisionView, {
-      ...definition,
-      questions: [firstWord, secondWord],
-      learnerId: 'fazia',
-      subjectId: 'spell-bee',
-      sessionSize: 2,
-      onSessionSizeChange: () => {},
-      speechAudio: false
-    }));
-
-    await view.findByRole('region', { name: 'Revision overview' });
-    fireEvent.click(view.getByRole('button', { name: 'Optional full mock exam' }));
-    fireEvent.change(await view.findByRole('textbox', { name: 'Your answer' }), { target: { value: firstWord.answer } });
-    fireEvent.click(view.getByRole('button', { name: 'Save answer and continue' }));
-    fireEvent.change(await view.findByRole('textbox', { name: 'Your answer' }), { target: { value: secondWord.answer } });
-    fireEvent.click(view.getByRole('button', { name: 'Save answer and continue' }));
-    await view.findByRole('heading', { name: 'Mock exam complete' });
-
-    // The UI doesn't report success before persistence completes:
-    assert.equal(view.queryByText('Result saved on this device.'), null);
-    assert.equal(view.queryByText('The result could not be saved. Retry saving it below.'), null);
-
-    // Resolve first write, allowing second write to reject:
-    delayedResolve!();
-
-    // The completion handler reports failure to the UI:
-    await view.findByText('The result could not be saved. Retry saving it below.');
-    assert.equal(view.queryByText('Result saved on this device.'), null);
-    const retryButton = view.getByRole('button', { name: 'Retry saving result' });
-    assert.ok(retryButton);
-
-    // Trigger retry: while retry persistence is pending, error is cleared, success is not reported prematurely, and retry button is hidden:
-    failSecondAttempt = false;
-    fireEvent.click(retryButton);
-    assert.equal(view.queryByText('Result saved on this device.'), null);
-    assert.equal(view.queryByText('The result could not be saved. Retry saving it below.'), null);
-    assert.equal(view.queryByRole('button', { name: 'Retry saving result' }), null);
-
-    // Resolve retry write:
-    delayedRetryResolve!();
-    await view.findByText('Result saved on this device.');
-    assert.equal(view.queryByRole('button', { name: 'Retry saving result' }), null);
-
-    // Verify all mock exam attempts are persisted without duplicates
-    const finalFaziaAttempts = await listLearningAttempts(getDefaultLearningRepository(), 'fazia');
-    const firstWordAttempts = finalFaziaAttempts.filter(a => a.questionId === firstWord.id);
-    const secondWordAttempts = finalFaziaAttempts.filter(a => a.questionId === secondWord.id);
-    assert.ok(firstWordAttempts.length >= 1, 'first word attempt persisted');
-    assert.ok(secondWordAttempts.length >= 1, 'second word attempt persisted');
-    const attemptIds = finalFaziaAttempts.map(a => a.attemptId);
-    assert.equal(new Set(attemptIds).size, attemptIds.length, 'no attempt IDs should be duplicated');
-
-    uiMockPut.mock.restore();
-  });
-
-  test('Spell Bee completion saves progress to unified repository idempotently', async () => {
-    const definition = buildSubjectRevision('spell-bee', 'fazia', '');
-    assert.ok(definition.onComplete);
-    const item = definition.questions[0];
-    const sessionResult = {
-      mode: 'practice' as const, section: 'all', completedAt: '2026-11-04T10:00:00.000Z',
-      answers: [{
-        questionId: item.id, answer: item.answer, outcome: 'correct' as const, attemptKind: 'initial' as const,
-        assistance: [], attemptId: 'already-recorded', attemptedAt: '2026-11-04T10:00:00.000Z'
-      }]
-    };
-    assert.equal(await definition.onComplete(sessionResult), true);
-    assert.equal(await definition.onComplete(sessionResult), true);
-    const saved = await listLearningAttempts(getDefaultLearningRepository(), 'fazia');
-    const matching = saved.filter(a => a.attemptId === 'already-recorded');
-    assert.equal(matching.length, 1);
-  });
 
   test('an unavailable automatic check preserves the answer and allows retry', async () => {
     let checks = 0;

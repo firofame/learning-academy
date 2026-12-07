@@ -39,10 +39,6 @@ export type SubjectCategory =
 
 export type ScriptType = 'english' | 'malayalam' | 'devanagari';
 
-export type MasteryLevel = 'learning' | 'practising' | 'remembered';
-
-export type StudyMode = 'learn' | 'practice' | 'test';
-
 export interface WordEntry {
   id: string;
   studentGrade: number;
@@ -61,27 +57,6 @@ export interface WordEntry {
   graphemeTiles: string[]; // Syllable or akshara tiles for guided puzzle
   languageCode: 'en-US' | 'hi-IN' | 'ml-IN';
   categoryNumber: number; // 1 to N within subject
-}
-
-export interface WordProgress {
-  wordId: string;
-  studentId: StudentId;
-  attempts: number;
-  unaidedCorrectCount: number; // Correct in independent test mode without hints
-  consecutiveUnaidedCorrect: number;
-  unaidedCorrectDates: string[]; // Distinct local dates (YYYY-MM-DD) in the current unaided success streak
-  lastAttemptDate: string | null;
-  lastUnaidedCorrectDate?: string | null; // Timestamp of the latest qualifying recall; optional for legacy records
-  level: MasteryLevel;
-  lastMistake?: string;
-  needsRevisit: boolean;
-  history: Array<{
-    attemptId?: string;
-    date: string;
-    mode: 'learn' | 'practice' | 'test' | 'paper';
-    wasCorrect: boolean;
-    mistakeInput?: string;
-  }>;
 }
 
 export type ActiveAppView =
@@ -116,20 +91,6 @@ export interface LearningSubject {
   iconBg?: string;
   buttonBg?: string;
   progressBg?: string;
-}
-
-export interface PracticeSessionState {
-  words: WordEntry[];
-  currentIndex: number;
-  studyMode: StudyMode;
-  attemptsThisWord: number;
-  revisitQueue: WordEntry[]; // Words pushed back 2-3 cards later after an error
-  sessionStats: {
-    totalWords: number;
-    testedUnaided: number;
-    unaidedPassed: number;
-    assistedPracticed: number;
-  };
 }
 
 export interface SpellingFeedback {

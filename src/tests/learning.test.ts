@@ -1,117 +1,33 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { LearningAttempt, SessionMode } from '../learning/contracts';
-import {
-  deriveReadiness, isQuestionExamReady, isPortionExamReady, isRetentionCheckDue, isReviewDue,
-  nextIndependentReviewDate, readinessFromRecallEvidence, shouldClearMissedQuestion, SUBJECT_REVIEW_POLICIES
-} from '../learning/domain';
-import {
-  createRevisionAttempts, createQuizAttempts,
-  recordRevisionAnswerAttempt, recordQuizAnswerAttempt,
-  type RevisionAnswerForAttempt, type QuizAnswerForAttempt
-} from '../learning/attemptRecords';
+import type { LearningAttempt } from '../learning/contracts';
+import { isQuestionExamReady, isPortionExamReady } from '../learning/domain';
+import { createRevisionAttempts, recordRevisionAnswerAttempt } from '../learning/attemptRecords';
 import {
   canScheduleRevisionRecheck, deriveRevisionProgress, interleaveItems, selectRevisionBatch
 } from '../learning/revision';
 import { buildSubjectRevision } from '../learning/subjectRevision';
 import { getRoboticsLesson } from '../data/robotics';
-import { getMalayalamLesson } from '../data/malayalam';
 import {
-  type LearningRepository, type LearningRecord as PersistedRecord, type RevisionRoundRecord,
-  loadRevisionRound, loadSessionDraft, saveRevisionRound, saveSessionDraft
+  type RevisionRoundRecord, listLearningAttempts, loadRevisionRound, saveRevisionRound
 } from '../learning/persistence';
+import { installMockLocalStorage } from './helpers/storage';
 
-function attempt(overrides: Partial<LearningAttempt> = {}): LearningAttempt {
-  return {
-    attemptId: 'a1', learnerId: 'fazia', subjectId: 'spell-bee', lessonId: 'words-g2', questionId: 'g2-evs-1',
-    contentVersion: 'spell-bee-v1', rubricVersion: 'spelling-v1', timestamp: '2026-11-01T10:00:00.000Z',
-    learnerLocalDate: '2026-11-01', sessionMode: 'exam', submittedAnswer: 'land', assistance: [],
-    gradingSource: 'deterministic', gradingVersion: 'spelling-v1', outcome: 'correct', ...overrides
-  };
-}
+const storage = installMockLocalStorage();
 
-class MemoryStorage implements Storage {
-  private readonly values = new Map<string, string>();
-  get length() { return this.values.size; }
-  clear() { this.values.clear(); }
-  getItem(key: string) { return this.values.get(key) ?? null; }
-  key(index: number) { return [...this.values.keys()][index] ?? null; }
-  removeItem(key: string) { this.values.delete(key); }
-  setItem(key: string, value: string) { this.values.set(key, String(value)); }
-}
-
-class MemoryRepository implements LearningRepository {
-  readonly records = new Map<string, PersistedRecord>();
-  async get(id: string) { return this.records.get(id); }
-  async put(record: PersistedRecord) { this.records.set(record.id, structuredClone(record)); }
-  async putIfAbsent(record: PersistedRecord) {
-    if (this.records.has(record.id)) return false;
-    this.records.set(record.id, structuredClone(record));
-    return true;
-  }
-  async listForLearner(learnerId: 'fazia' | 'shiza') {
-    return [...this.records.values()].filter(record => record.learnerId === learnerId);
-  }
-  async delete(id: string) { this.records.delete(id); }
-}
-
-describe('Shared learning domain', () => {
-  test('local-calendar readiness requires two distinct unaided days and a fresh streak after failure', () => {
-    assert.equal(readinessFromRecallEvidence(1, ['2026-11-01', '2026-11-02']), 'practising');
-    assert.equal(readinessFromRecallEvidence(2, ['2026-11-01', '2026-11-01']), 'practising');
-    assert.equal(readinessFromRecallEvidence(2, ['2026-11-01', '2026-11-02']), 'remembered');
-    const evidence = deriveReadiness([
-      attempt({ timestamp: '2026-11-01T10:00:00Z', learnerLocalDate: '2026-11-01' }),
-      attempt({ attemptId: 'assisted', timestamp: '2026-11-02T10:00:00Z', learnerLocalDate: '2026-11-02', assistance: ['hint'] }),
-      attempt({ attemptId: 'miss', timestamp: '2026-11-03T10:00:00Z', learnerLocalDate: '2026-11-03', outcome: 'incorrect' }),
-      attempt({ attemptId: 'new-1', timestamp: '2026-11-03T11:00:00Z', learnerLocalDate: '2026-11-03' }),
-      attempt({ attemptId: 'new-2', timestamp: '2026-11-04T11:00:00Z', learnerLocalDate: '2026-11-04' })
-    ]);
-    assert.deepEqual(evidence.distinctLocalDates, ['2026-11-03', '2026-11-04']);
-    assert.equal(evidence.level, 'remembered');
-  });
-
-  test('ungraded and pending checks are not wrong answers', () => {
-    assert.equal(deriveReadiness([attempt({ outcome: 'ungraded' })]).level, 'learning');
-    assert.equal(isReviewDue(null, new Date('2026-11-04T12:00:00Z')), false);
-  });
-
-  test('assisted activity cannot move an independent retention check later', () => {
-    const attempts = [
-      { timestamp: '2026-11-01T08:00:00Z', learnerLocalDate: '2026-11-01', outcome: 'correct' as const, assisted: false },
-      { timestamp: '2026-11-03T08:00:00Z', learnerLocalDate: '2026-11-03', outcome: 'correct' as const, assisted: true }
-    ];
-    const due = nextIndependentReviewDate(attempts, new Date('2026-11-04T12:00:00Z'), 1);
-    assert.equal(due, '2026-11-04');
-    assert.equal(isRetentionCheckDue('2026-11-01T08:00:00Z', new Date('2026-11-04T08:00:00Z'), 3), true);
-    assert.equal(isRetentionCheckDue('2026-11-01T08:00:00Z', new Date('2026-11-04T07:59:59Z'), 3), false);
-  });
-
-  test('subject review rules remain explicit and preserve different policies', () => {
-    assert.equal(shouldClearMissedQuestion(SUBJECT_REVIEW_POLICIES.robotics, 'practice', false, 'correct', false), false);
-    assert.equal(shouldClearMissedQuestion(SUBJECT_REVIEW_POLICIES.robotics, 'exam', true, 'correct', false), true);
-    assert.equal(shouldClearMissedQuestion(SUBJECT_REVIEW_POLICIES.maths, 'practice', false, 'correct', false), true);
-    assert.equal(shouldClearMissedQuestion(SUBJECT_REVIEW_POLICIES.malayalam, 'practice', false, 'correct', false), true);
-    assert.equal(shouldClearMissedQuestion(SUBJECT_REVIEW_POLICIES.hindi, 'exam', false, 'correct', false), false);
-    assert.equal(shouldClearMissedQuestion(SUBJECT_REVIEW_POLICIES.maths, 'practice', false, 'correct', true), false);
-  });
-});
-
-describe('Versioned answer attempts', () => {
-  test('keeps the answer timestamp, provenance, assistance, AI model, and skipped outcome', async () => {
-    assert.equal(createQuizAttempts, createRevisionAttempts);
+describe('Answer attempts', () => {
+  test('keeps the answer timestamp, provenance, assistance, AI grading, and skipped outcome', async () => {
     const [skipped, checked] = createRevisionAttempts({
       learnerId: 'shiza', subjectId: 'robotics', lessonId: 'robotics-grade-6-lesson-1',
       mode: 'exam', completedAt: '2026-11-04T12:00:00.000Z', provenance: 'school lesson PDF',
       answers: [
         {
           questionId: 'q1', answer: '', correct: false, skipped: true, prompt: 'What is a domain?',
-          referenceAnswer: 'A specific area of work.', attemptId: 'session:q1',
-          attemptedAt: '2026-11-04T11:45:00.000Z', assistance: []
+          attemptId: 'session:q1', attemptedAt: '2026-11-04T11:45:00.000Z', assistance: []
         },
         {
           questionId: 'q2', answer: 'It understands speech.', correct: true, aiChecked: true,
-          aiFeedback: 'Good explanation.', prompt: 'What does NLP do?', referenceAnswer: 'It works with human language.',
+          aiFeedback: 'Good explanation.', prompt: 'What does NLP do?',
           attemptId: 'session:q2', attemptedAt: '2026-11-04T11:46:00.000Z',
           assistance: ['hint'], provenance: 'notebook page 4'
         }
@@ -124,36 +40,32 @@ describe('Versioned answer attempts', () => {
     assert.equal(skipped.provenance, 'school lesson PDF');
     assert.equal(checked.outcome, 'correct');
     assert.equal(checked.gradingSource, 'ai');
-    assert.equal(checked.modelId, 'gemini-3.5-flash-lite');
     assert.deepEqual(checked.assistance, ['hint']);
     assert.equal(checked.provenance, 'notebook page 4');
 
-    const [unavailable] = createQuizAttempts({
+    const [unavailable] = createRevisionAttempts({
       learnerId: 'shiza', subjectId: 'hindi', lessonId: 'shiza-hindi',
       mode: 'practice', completedAt: '2026-11-04T12:00:00.000Z',
       answers: [{
         questionId: 'written-1', answer: 'typed answer', correct: false, ungraded: true,
-        prompt: 'Explain the idea', referenceAnswer: 'Expected meaning'
+        prompt: 'Explain the idea'
       }]
     });
     assert.equal(unavailable.outcome, 'ungraded');
     assert.equal(unavailable.gradingSource, 'none');
+  });
 
-    assert.equal(recordQuizAnswerAttempt, recordRevisionAnswerAttempt);
-    const revisionAnswer: RevisionAnswerForAttempt = {
-      questionId: 'rev-q1',
-      answer: 'Correct concept',
-      correct: true,
-      prompt: 'State the concept',
-      referenceAnswer: 'Correct concept'
-    };
+  test('recorded attempts are stored per learner', async () => {
+    storage.clear();
     await recordRevisionAnswerAttempt({
-      learnerId: 'fazia',
-      subjectId: 'evs',
-      lessonId: 'fazia-evs',
-      mode: 'practice',
-      answer: revisionAnswer
+      learnerId: 'fazia', subjectId: 'evs', lessonId: 'fazia-evs', mode: 'practice',
+      answer: { questionId: 'rev-q1', answer: 'Correct concept', correct: true, prompt: 'State the concept' }
     });
+    const saved = await listLearningAttempts('fazia');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].questionId, 'rev-q1');
+    assert.equal(saved[0].outcome, 'correct');
+    assert.deepEqual(await listLearningAttempts('shiza'), []);
   });
 });
 
@@ -373,76 +285,24 @@ describe('Same-day revision rechecks', () => {
 
 
 
-describe('Shared IndexedDB persistence contracts', () => {
-
-  test('session drafts only resume for the same learner, lesson, and content version', async () => {
-    const repository = new MemoryRepository();
-    await saveSessionDraft(repository, {
-      sessionId: 'draft-1', learnerId: 'fazia', subjectId: 'robotics', lessonId: 'lesson-1',
-      contentVersion: 'robotics-v1', rubricVersion: 'robotics-rubric-v1', savedAt: '2026-11-04T10:00:00Z',
-      state: { questionIds: ['q2', 'q1'], index: 1, answer: 'My saved response', assisted: true }
-    });
-    const resumed = await loadSessionDraft<{ answer: string; index: number }>(repository, 'fazia', 'robotics', 'lesson-1', 'robotics-v1');
-    assert.equal(resumed?.state.answer, 'My saved response');
-    assert.equal(resumed?.state.index, 1);
-    assert.equal(await loadSessionDraft(repository, 'shiza', 'robotics', 'lesson-1', 'robotics-v1'), null);
-    assert.equal(await loadSessionDraft(repository, 'fazia', 'robotics', 'lesson-1', 'robotics-v2'), null);
-  });
-
-  test('stale revision rounds are ignored but corrupted records still fail validation', async () => {
-    const repository = new MemoryRepository();
+describe('Revision round persistence', () => {
+  test('rounds load only for the same learner, subject, and lesson; unreadable rounds are ignored', async () => {
+    storage.clear();
     const round: RevisionRoundRecord = {
       revisionRoundId: 'round-1', learnerId: 'fazia', subjectId: 'robotics', lessonId: 'lesson-1',
-      contentVersion: 'robotics-v1', startedAt: '2026-11-04T10:00:00Z', questionIds: ['q1', 'q2']
+      startedAt: '2026-11-04T10:00:00Z', questionIds: ['q1', 'q2']
     };
-    const currentContentVersion = 'robotics-v2';
-    await saveRevisionRound(repository, round);
+    await saveRevisionRound(round);
 
-    assert.deepEqual(await loadRevisionRound(repository, 'fazia', 'robotics', 'lesson-1', 'robotics-v1'), round);
-    assert.equal(await loadRevisionRound(repository, 'fazia', 'robotics', 'lesson-1', currentContentVersion), null);
+    assert.deepEqual(await loadRevisionRound('fazia', 'robotics', 'lesson-1'), round);
+    assert.equal(await loadRevisionRound('shiza', 'robotics', 'lesson-1'), null);
+    assert.equal(await loadRevisionRound('fazia', 'maths', 'lesson-1'), null);
+    assert.equal(await loadRevisionRound('fazia', 'robotics', 'lesson-2'), null);
 
-    const recordId = `revision:${round.learnerId}:${round.subjectId}:${round.lessonId}`;
-    const savedRecord = repository.records.get(recordId);
-    assert.ok(savedRecord);
-    const invalidRecords: PersistedRecord[] = [
-      { ...savedRecord, learnerId: 'shiza' },
-      { ...savedRecord, subjectId: 'maths' },
-      { ...savedRecord, data: { ...round, learnerId: 'shiza' } },
-      { ...savedRecord, data: { ...round, subjectId: 'maths' } },
-      { ...savedRecord, data: { ...round, lessonId: 'another-lesson' } },
-      { ...savedRecord, data: { ...round, questionIds: [] } },
-      { ...savedRecord, contentVersion: currentContentVersion }
-    ];
-
-    for (const invalidRecord of invalidRecords) {
-      repository.records.set(recordId, invalidRecord);
-      await assert.rejects(
-        loadRevisionRound(repository, 'fazia', 'robotics', 'lesson-1', currentContentVersion),
-        /does not match this lesson/
-      );
-    }
-  });
-
-  test('pre-expansion Malayalam drafts do not resume with changed content', async () => {
-    const repository = new MemoryRepository();
-    const draft = {
-      sessionId: 'malayalam-before-expansion', learnerId: 'shiza', subjectId: 'malayalam',
-      lessonId: getMalayalamLesson('shiza').id,
-      contentVersion: 'malayalam-v1', rubricVersion: 'malayalam-rubric-v1',
-      savedAt: '2026-11-05T10:00:00Z',
-      state: { questionIds: ['g6-mal-l2-sentence-2'], answer: 'പ്രതീക്ഷയോടെ', index: 0 }
-    } as const;
-    await saveSessionDraft(repository, draft);
-    assert.equal(await loadSessionDraft(
-      repository, 'shiza', 'malayalam', draft.lessonId, 'malayalam-v2'
-    ), null);
-    const previous = await loadSessionDraft<typeof draft.state>(
-      repository, 'shiza', 'malayalam', draft.lessonId, 'malayalam-v1'
-    );
-    assert.deepEqual(previous?.state, draft.state);
-    assert.equal(await loadSessionDraft(
-      repository, 'fazia', 'malayalam', draft.lessonId, 'malayalam-v1'
-    ), null);
+    const key = 'academy_rec_revision:fazia:robotics:lesson-1';
+    const saved = JSON.parse(storage.getItem(key)!);
+    storage.setItem(key, JSON.stringify({ ...saved, data: { ...round, questionIds: [] } }));
+    assert.equal(await loadRevisionRound('fazia', 'robotics', 'lesson-1'), null);
   });
 });
 

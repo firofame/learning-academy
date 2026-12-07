@@ -6,20 +6,6 @@ class AudioEngine {
   public speechAudio = true;
   public slowSpeech = false;
 
-  public get speechEnabled(): boolean {
-    return this.speechAudio;
-  }
-  public set speechEnabled(value: boolean) {
-    this.speechAudio = value;
-  }
-
-  public get slowMode(): boolean {
-    return this.slowSpeech;
-  }
-  public set slowMode(value: boolean) {
-    this.slowSpeech = value;
-  }
-
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.synth = window.speechSynthesis;
