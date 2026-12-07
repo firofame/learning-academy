@@ -15,7 +15,7 @@ import { SHIZA_ENGLISH_LESSON } from '../data/english';
 import { SHIZA_HISTORY_LESSON } from '../data/history';
 import { FAZIA_MORAL_SCIENCE_LESSON } from '../data/moralScience';
 
-const origin = 'https://firofame.github.io';
+const origin = 'http://localhost:3000';
 const answer = { lessonId: 'robotics-grade-2-lesson-1', questionId: 'g2-machine', answer: 'It makes work easier.' };
 const malayalamAnswer = {
   lessonId: FAZIA_MALAYALAM_LESSON.id,
