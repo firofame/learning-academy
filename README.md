@@ -2,7 +2,7 @@
 
 Evidence-based revision web app designed for school children preparing on exam eve.
 
-**Live Site:** [https://firofame.github.io/learning-academy/](https://firofame.github.io/learning-academy/)
+**Live Site:** [https://learn.firofame.workers.dev/](https://learn.firofame.workers.dev/) — family sign-in via Cloudflare Access.
 
 ## Key Features
 
@@ -52,4 +52,12 @@ Grade 2 Moral Science is checked the same way against the teacher's notebook in
 every question must carry the teacher's own line, and every answer must be the
 teacher's own answer from that line.
 
-Deployment to GitHub Pages and Cloudflare Workers runs automatically via GitHub Actions on push to `main`.
+Deployment to Cloudflare Workers runs automatically via GitHub Actions on push to `main`.
+
+## Access
+
+The whole Worker (app, `/grade`, and `/api/progress`) sits behind Cloudflare Access,
+configured in the Cloudflare dashboard rather than in code: Workers → `learn` →
+Settings → Domains & Routes → enable Cloudflare Access on `workers.dev`, with a policy
+allowing only family emails (one-time PIN). Keep the app served from the Worker's own
+origin; a separately hosted copy cannot pass Access.

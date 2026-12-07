@@ -25,7 +25,7 @@ import { installMockLocalStorage } from './helpers/storage';
 
 const storage = installMockLocalStorage();
 const workerOrigin = 'https://learn.firofame.workers.dev';
-const allowedOrigin = 'https://firofame.github.io';
+const allowedOrigin = 'http://localhost:3000';
 const earlier = '2026-11-07T10:00:00.000Z';
 const later = '2026-11-07T11:00:00.000Z';
 const nextDay = '2026-11-08T10:00:00.000Z';
