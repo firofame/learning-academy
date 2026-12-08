@@ -393,6 +393,7 @@ function biologyQuestion(
     responseFormat: 'written',
     explanation: question.explanation,
     provenance: lesson.sourceName,
+    ...(question.selfExplanation ? { selfExplanation: question.selfExplanation } : {}),
     helpContent: (
       <div className="space-y-3 text-sm text-slate-800">
         {question.markingCriteria && (
@@ -443,6 +444,7 @@ function chemistryQuestion(
     responseFormat: 'written',
     explanation: question.explanation,
     provenance: lesson.sourceName,
+    ...(question.selfExplanation ? { selfExplanation: question.selfExplanation } : {}),
     helpContent: (
       <div className="space-y-3 text-sm text-slate-800">
         {question.markingCriteria && (
@@ -542,6 +544,7 @@ function historyQuestion(
     answer: question.answer,
     responseFormat: 'written',
     provenance: lesson.sourceName,
+    ...(question.selfExplanation ? { selfExplanation: question.selfExplanation } : {}),
     helpContent: (
       <div className="space-y-2 text-sm text-slate-800">
         <p><strong>From your notes:</strong></p>

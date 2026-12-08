@@ -15,7 +15,8 @@ import {
   isExamPast,
   normalizeTimeString,
   getSubjectExamStatus,
-  isSubjectUpcomingOrToday
+  isSubjectUpcomingOrToday,
+  isExamEveBedtime
 } from '../data/timetable';
 import { getAvailableSubjectsForGrade, getSubjectForView } from '../data/subjects';
 
@@ -419,5 +420,27 @@ describe('Marion Villa Convent First Semester Exam Timetable', () => {
     assert.equal(getNextAppExam(2, '2026-11-04')?.subjectId, 'malayalam');
     assert.equal(getNextAppExam(2, '2026-11-10')?.subjectId, 'hindi');
     assert.equal(getNextAppExam(6, '2026-11-11')?.subjectId, 'history');
+  });
+});
+
+describe('Exam-eve bedtime', () => {
+  // Local times, so the result does not depend on the machine's time zone.
+  const at = (day: number, month: number, hours: number, minutes = 0) => new Date(2026, month - 1, day, hours, minutes);
+
+  test('applies from bedtime on the night before an exam until early morning', () => {
+    // Grade 2 sits Robotics on 29/10/26.
+    assert.equal(isExamEveBedtime(2, '20:30', at(28, 10, 20, 15)), false);
+    assert.equal(isExamEveBedtime(2, '20:30', at(28, 10, 20, 30)), true);
+    assert.equal(isExamEveBedtime(2, '20:30', at(29, 10, 1)), true);
+    assert.equal(isExamEveBedtime(2, '20:30', at(29, 10, 6)), false);
+  });
+
+  test('leaves holidays, the end of the exams and each grade\'s own timetable alone', () => {
+    // 04/11/26 is a Grade 2 holiday; 13/11/26 is the last day for both grades.
+    assert.equal(isExamEveBedtime(2, '20:30', at(3, 11, 21)), false);
+    assert.equal(isExamEveBedtime(2, '20:30', at(13, 11, 22)), false);
+    // 11/11/26 is a Grade 6 holiday but a Grade 2 Hindi exam.
+    assert.equal(isExamEveBedtime(6, '21:30', at(10, 11, 22)), false);
+    assert.equal(isExamEveBedtime(2, '20:30', at(10, 11, 22)), true);
   });
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Volume2, Star, Sparkles } from 'lucide-react';
-import type { AssistanceKind, AttemptOutcome, LearningAttempt, RevisionAttemptKind, RevisionResponseFormat } from '../learning/contracts';
+import type { AssistanceKind, AttemptOutcome, LearningAttempt, RevisionAttemptKind, RevisionResponseFormat, SelfExplanation } from '../learning/contracts';
 import { canScheduleRevisionRecheck, deriveRevisionProgress, interleaveItems, isRevisionRecheckReady, selectRevisionBatch, type RevisionStep } from '../learning/revision';
 import { createRevisionAttempts, recordRevisionAnswerAttempt } from '../learning/attemptRecords';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../learning/persistence';
 import { getStudentProfile } from '../data/profiles';
 import { LEARNING_SUBJECTS } from '../data/subjects';
+import { isExamEveBedtime } from '../data/timetable';
 import { deriveRewardState, getNewlyUnlockedMilestones, starsForAttempt } from '../learning/rewards';
 import { isPortionExamReady, localCalendarDate } from '../learning/domain';
 import { createSessionId } from '../learning/revision';
@@ -41,6 +42,7 @@ export interface RevisionQuestion {
   listenText?: string;
   languageCode?: 'en-US' | 'hi-IN' | 'ml-IN';
   maxLength?: number;
+  selfExplanation?: SelfExplanation;
   grade: (answer: string, signal: AbortSignal) => Promise<RevisionGrade>;
 }
 
@@ -152,6 +154,40 @@ const CelebrationConfetti: React.FC = () => (
   </div>
 );
 
+/** Explaining an answer in her own words, then comparing with the notes. Never graded or saved. */
+const SelfExplanationPrompt: React.FC<{ explanation: SelfExplanation }> = ({ explanation }) => {
+  const [draft, setDraft] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <section aria-label="Explain it" className="space-y-2 rounded-xl border border-violet-200 bg-white/80 p-3 text-slate-900">
+      <p className="text-sm font-bold">Explain it in your own words: {explanation.prompt}</p>
+      <textarea
+        aria-label="Your explanation"
+        value={draft}
+        onChange={event => setDraft(event.target.value)}
+        rows={2}
+        maxLength={1200}
+        className="min-h-12 w-full rounded-xl border border-slate-300 p-3 text-base"
+        autoComplete="off"
+      />
+      {revealed ? (
+        <p className="whitespace-pre-line text-sm"><strong>From your notes:</strong> {explanation.reference}</p>
+      ) : (
+        <button type="button" className={buttonSecondary} onClick={() => setRevealed(true)}>
+          Compare with my notes
+        </button>
+      )}
+    </section>
+  );
+};
+
+const BedtimeNotice: React.FC<{ name: string; readyCount: number; total: number }> = ({ name, readyCount, total }) => (
+  <p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-950">
+    <strong>It’s bedtime, {name}. 🌙</strong> Sleep helps your brain keep what you revised today, so revision stops here
+    tonight.{total > 0 ? ` ${readyCount} of ${total} questions are exam-ready.` : ''} Good luck tomorrow!
+  </p>
+);
+
 export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
   learnerId, subjectId, lessonId, title, description, questions, sessionSize, onSessionSizeChange,
   allowSectionAssessment = false, speechAudio, onExamActiveChange
@@ -221,6 +257,8 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
       )
     : [];
   const hasHiddenExam = session?.mode === 'exam' && screen === 'session';
+  const isBedtime = () => isExamEveBedtime(profile.grade, profile.bedtime, new Date());
+  const restNow = isBedtime();
 
   useEffect(() => {
     onExamActiveChange?.(hasHiddenExam);
@@ -597,7 +635,8 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
         scheduled = [...scheduled, candidate.questionId];
       }
     }
-    if (nextIndex >= steps.length) {
+    // Past bedtime on exam eve, the batch ends after the current question; unanswered ones simply stay unchecked.
+    if (nextIndex >= steps.length || (session.mode === 'practice' && isBedtime())) {
       const finished = { ...completedSession, steps, scheduledRechecks: scheduled };
       setSession(finished);
       finishSession(finished);
@@ -738,24 +777,28 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
               </select>
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <button type="button" className={buttonPrimary} onClick={() => void startRevision(!round || canStartNewRound)}>
-                {canStartNewRound ? 'Start a new revision round' : round ? 'Continue revision' : 'Start revision'}
-              </button>
-              {round && readyRecheckCount > 0 && (
-                <button type="button" className={buttonSecondary} onClick={() => beginRecheckBatch('all')}>
-                  Recheck mistakes ({readyRecheckCount})
+            {restNow ? (
+              <BedtimeNotice name={profile.name} readyCount={readyCount} total={round?.questionIds.length ?? 0} />
+            ) : (
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <button type="button" className={buttonPrimary} onClick={() => void startRevision(!round || canStartNewRound)}>
+                  {canStartNewRound ? 'Start a new revision round' : round ? 'Continue revision' : 'Start revision'}
                 </button>
-              )}
-              {allowSectionAssessment && selectedSection !== 'all' && (
-                <button type="button" className={buttonSecondary} onClick={() => startExam(selectedSection)}>
-                  Optional {sectionOptions.find(option => option.id === selectedSection)?.label} assessment
+                {round && readyRecheckCount > 0 && (
+                  <button type="button" className={buttonSecondary} onClick={() => beginRecheckBatch('all')}>
+                    Recheck mistakes ({readyRecheckCount})
+                  </button>
+                )}
+                {allowSectionAssessment && selectedSection !== 'all' && (
+                  <button type="button" className={buttonSecondary} onClick={() => startExam(selectedSection)}>
+                    Optional {sectionOptions.find(option => option.id === selectedSection)?.label} assessment
+                  </button>
+                )}
+                <button type="button" className={buttonSecondary} onClick={() => void startExam('all')}>
+                  Optional full mock exam
                 </button>
-              )}
-              <button type="button" className={buttonSecondary} onClick={() => void startExam('all')}>
-                Optional full mock exam
-              </button>
-            </div>
+              </div>
+            )}
 
             {round && (
               <div className="space-y-2 text-sm text-slate-700">
@@ -768,7 +811,7 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
                       : 'Rechecks need two other completed questions first. Once rechecked unaided, questions are exam-ready for tomorrow.'}
                   </p>
                 )}
-                {isPortionExamReady(progress) && <p className="rounded-xl bg-emerald-50 p-3 text-emerald-900 animate-glow-pulse">All questions are exam-ready for tomorrow! Start a new round to practise them again.</p>}
+                {isPortionExamReady(progress) && <p className="rounded-xl bg-emerald-50 p-3 text-emerald-900 animate-glow-pulse">All questions are exam-ready for tomorrow! This is a great place to stop and rest, or start a new round to practise them again.</p>}
               </div>
             )}
           </section>
@@ -998,6 +1041,9 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
                 </p>
               )}
               {currentQuestion.explanation && <p className="text-sm text-slate-700">{currentQuestion.explanation}</p>}
+              {session.feedback.outcome === 'correct' && currentQuestion.selfExplanation && (
+                <SelfExplanationPrompt key={session.feedback.attemptId} explanation={currentQuestion.selfExplanation} />
+              )}
               {currentStep.attemptKind !== 'recheck' &&
                 (session.feedback.outcome !== 'correct' ||
                   (currentStep.attemptKind === 'initial' && session.feedback.assistance.length > 0)) && (
@@ -1109,21 +1155,22 @@ export const ExamRevisionView: React.FC<ExamRevisionViewProps> = ({
               })}
             </div>
           )}
+          {restNow && <BedtimeNotice name={profile.name} readyCount={readyCount} total={roundQuestionIds.length} />}
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <button type="button" className={buttonPrimary} onClick={() => { setScreen('overview'); setSession(null); setError(''); }}>
               Return to revision
             </button>
-            {session.mode === 'practice' && remainingCount > 0 && (
+            {!restNow && session.mode === 'practice' && remainingCount > 0 && (
               <button type="button" className={buttonSecondary} onClick={() => { setSession(null); beginNextBatch('all'); }}>
                 Continue remaining portions ({remainingCount})
               </button>
             )}
-            {session.mode === 'practice' && readyRecheckCount > 0 && (
+            {!restNow && session.mode === 'practice' && readyRecheckCount > 0 && (
               <button type="button" className={buttonSecondary} onClick={() => { setSession(null); beginRecheckBatch('all'); }}>
                 Recheck mistakes ({readyRecheckCount})
               </button>
             )}
-            {session.mode === 'practice' && canStartNewRound && (
+            {!restNow && session.mode === 'practice' && canStartNewRound && (
               <button type="button" className={buttonSecondary} onClick={() => void restartAsNewRound()}>
                 Start a new revision round
               </button>

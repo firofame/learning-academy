@@ -23,6 +23,8 @@ export interface StudentProfile {
   avatarEmoji: string;
   theme: StudentTheme;
   description: string;
+  /** Local 24-hour time ('HH:MM') when exam-eve revision stops so she can sleep. */
+  bedtime: string;
 }
 
 export type SubjectCategory =

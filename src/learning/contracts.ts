@@ -9,6 +9,15 @@ export type AssistanceKind = 'answer-revealed' | 'tile-helper' | 'hint' | 'read-
 export type RevisionAttemptKind = 'initial' | 'correction' | 'recheck' | 'exam';
 export type RevisionResponseFormat = 'written' | 'choice';
 
+/**
+ * An optional "why?" asked after a correct answer. Both fields come from the teacher's notes;
+ * the learner compares her own explanation with the reference, and nothing is graded or saved.
+ */
+export interface SelfExplanation {
+  prompt: string;
+  reference: string;
+}
+
 export interface LearningAttempt {
   attemptId: string;
   learnerId: StudentId;

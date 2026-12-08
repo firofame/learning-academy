@@ -322,6 +322,72 @@ afterEach(() => {
     assert.deepEqual(await listLearningAttempts('fazia'), []);
   });
 
+  test('a correct answer offers an ungraded self-explanation and the notes to compare with', async () => {
+    const view = renderRevision([
+      question('q1', 'evaporation', {
+        selfExplanation: { prompt: 'Why do wet clothes dry?', reference: 'Heat turns the water into vapour.' }
+      })
+    ], { sessionSize: 1 });
+    await view.findByRole('region', { name: 'Revision overview' });
+    fireEvent.click(view.getByRole('button', { name: 'Start revision' }));
+    fireEvent.change(await view.findByRole('textbox', { name: 'Your answer' }), { target: { value: 'evaporation' } });
+    fireEvent.click(view.getByRole('button', { name: 'Check answer' }));
+    const prompt = await view.findByRole('region', { name: 'Explain it' });
+    assert.ok(prompt.textContent?.includes('Why do wet clothes dry?'));
+    assert.equal(view.queryByText(/Heat turns the water into vapour/), null);
+    fireEvent.change(view.getByRole('textbox', { name: 'Your explanation' }), { target: { value: 'The sun dries them' } });
+    fireEvent.click(view.getByRole('button', { name: 'Compare with my notes' }));
+    assert.ok(view.getByText(/Heat turns the water into vapour/));
+    fireEvent.click(view.getByRole('button', { name: 'Finish this batch' }));
+    await view.findByRole('heading', { name: 'Revision batch complete' });
+    const saved = await listLearningAttempts('fazia');
+    assert.equal(saved.length, 1, 'the explanation is not saved or graded');
+    assert.equal(saved[0].outcome, 'correct');
+  });
+
+  test('a wrong answer is corrected first, without a self-explanation prompt', async () => {
+    const view = renderRevision([
+      question('q1', 'evaporation', {
+        selfExplanation: { prompt: 'Why do wet clothes dry?', reference: 'Heat turns the water into vapour.' }
+      })
+    ], { sessionSize: 1 });
+    await view.findByRole('region', { name: 'Revision overview' });
+    fireEvent.click(view.getByRole('button', { name: 'Start revision' }));
+    fireEvent.change(await view.findByRole('textbox', { name: 'Your answer' }), { target: { value: 'melting' } });
+    fireEvent.click(view.getByRole('button', { name: 'Check answer' }));
+    await view.findByText('Let’s review this answer.');
+    assert.equal(view.queryByRole('region', { name: 'Explain it' }), null);
+  });
+
+  test('on exam eve, revision stops at bedtime instead of offering more batches', async () => {
+    // Fazia (bedtime 20:30) sits Robotics on 29/10/26.
+    mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 28, 21, 0) });
+    const view = renderRevision([question('q1', 'one'), question('q2', 'two')]);
+    await view.findByRole('region', { name: 'Revision overview' });
+    assert.ok(view.getByText(/It’s bedtime, Fazia/));
+    assert.equal(view.queryByRole('button', { name: 'Start revision' }), null);
+    assert.equal(view.queryByRole('button', { name: 'Optional full mock exam' }), null);
+  });
+
+  test('a batch running into exam-eve bedtime ends after the current question', async () => {
+    mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 28, 20, 20) });
+    const items = [question('q1', 'one'), question('q2', 'two'), question('q3', 'three')];
+    const view = renderRevision(items);
+    await view.findByRole('region', { name: 'Revision overview' });
+    fireEvent.click(view.getByRole('button', { name: 'Start revision' }));
+    const input = await view.findByRole('textbox', { name: 'Your answer' });
+    const active = items.find(item => view.queryByRole('heading', { name: item.prompt }));
+    assert.ok(active);
+    fireEvent.change(input, { target: { value: active.answer } });
+    fireEvent.click(view.getByRole('button', { name: 'Check answer' }));
+    await view.findByText('Correct. Keep going.');
+    mock.timers.setTime(new Date(2026, 9, 28, 20, 31).getTime());
+    fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+    await view.findByRole('heading', { name: 'Revision batch complete' });
+    assert.ok(view.getByText(/It’s bedtime, Fazia/));
+    assert.equal(view.queryByRole('button', { name: /Continue remaining portions/ }), null);
+  });
+
   test('a correction does not erase the first mistake and a later unaided recheck resolves it', async () => {
     const first = question('q1', 'first answer', {
         helpContent: React.createElement('p', null, 'Hint: recall the first answer.')
