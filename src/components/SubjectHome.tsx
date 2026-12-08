@@ -10,7 +10,7 @@ import { getStudentProfile } from '../data/profiles';
 import { getAvailableSubjectsForGrade, LEARNING_SUBJECTS } from '../data/subjects';
 import {
   EXAM_GENERAL_INFO, getNextExam, getNextActualExam,
-  getTimetableForGrade, getExamStatus, isSubjectUpcomingOrToday, type TimetableEntry
+  getTimetableForGrade, getExamStatus, isExamEveBedtime, isSubjectUpcomingOrToday, type TimetableEntry
 } from '../data/timetable';
 import { localCalendarDate } from '../learning/domain';
 import { useSubjectProgress } from '../learning/useSubjectProgress';
@@ -126,6 +126,9 @@ export const SubjectHome: React.FC<SubjectHomeProps> = ({ activeStudent, onNavig
   tomorrow.setDate(tomorrow.getDate() + 1);
   const studyNudge = (() => {
     if (!nextExam) return 'All exams complete! Well done for all your hard work!';
+    if (isExamEveBedtime(profile.grade, profile.bedtime, currentDate)) {
+      return 'It’s bedtime. Sleep helps your brain keep what you revised. Good luck tomorrow!';
+    }
     if (nextActualExam?.date === localCalendarDate(tomorrow)) {
       return `Tomorrow's exam is ${nextActualExam.subject}! A little revision can help you feel ready.`;
     }

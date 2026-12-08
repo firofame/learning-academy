@@ -1,3 +1,4 @@
+import type { SelfExplanation } from '../learning/contracts';
 import { StudentId } from '../types';
 import { getStudentProfile } from './profiles';
 
@@ -47,6 +48,7 @@ export interface HistoryQuestion {
   acceptedAnswers: string[];
   /** The grading rubric is the teacher's own answer, so nothing outside the notes can be required. */
   markingCriteria: string;
+  selfExplanation?: SelfExplanation;
 }
 
 export interface HistoryLesson {

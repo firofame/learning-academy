@@ -70,6 +70,12 @@ describe('Shiza Grade 6 History curriculum & revision notes coverage', () => {
           `Question ${q.id} answer line is not the teacher's wording: ${probe}`
         );
       }
+
+      // A "why?" follow-up must come from the notes too, never from outside them.
+      if (q.selfExplanation) {
+        assert.ok(teacherNotes.includes(q.selfExplanation.prompt), `Question ${q.id} self-explanation prompt is not the teacher's wording`);
+        assert.ok(teacherNotes.includes(q.selfExplanation.reference), `Question ${q.id} self-explanation reference is not the teacher's wording`);
+      }
     }
   });
 

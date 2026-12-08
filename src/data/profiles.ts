@@ -18,7 +18,8 @@ export const STUDENT_PROFILES: StudentProfile[] = [
       greeting: 'Hello Fazia! 🌸 Ready to explore?',
       pageTint: '#fff1f2'
     },
-    description: 'Grade 2 multi-subject revision across Spell Bee, Robotics, Maths, Malayalam, Hindi, EVS, and Moral Science'
+    description: 'Grade 2 multi-subject revision across Spell Bee, Robotics, Maths, Malayalam, Hindi, EVS, and Moral Science',
+    bedtime: '20:30'
   },
   {
     id: 'shiza',
@@ -36,7 +37,8 @@ export const STUDENT_PROFILES: StudentProfile[] = [
       greeting: 'Hey Shiza! ⭐ Ready to master your exams?',
       pageTint: '#f5f3ff'
     },
-    description: 'Grade 6 multi-subject revision across Spell Bee, Robotics, Maths, Malayalam, Hindi, Biology, Chemistry, English, History, and Moral Science'
+    description: 'Grade 6 multi-subject revision across Spell Bee, Robotics, Maths, Malayalam, Hindi, Biology, Chemistry, English, History, and Moral Science',
+    bedtime: '21:30'
   }
 ];
 

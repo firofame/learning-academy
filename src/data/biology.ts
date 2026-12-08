@@ -1,3 +1,4 @@
+import type { SelfExplanation } from '../learning/contracts';
 import { StudentId } from '../types';
 import { getStudentProfile } from './profiles';
 
@@ -37,6 +38,7 @@ interface QuestionBase {
   prompt: string;
   answer: string;
   explanation: string;
+  selfExplanation?: SelfExplanation;
 }
 
 export type BiologyQuestion =

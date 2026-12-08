@@ -540,3 +540,23 @@ export function isSubjectUpcomingOrToday(
   if (status === 'unscheduled') return true;
   return status === 'upcoming' || status === 'today';
 }
+
+/** Early-morning hours still count as the night before an exam. */
+const NIGHT_ENDS_AT = '05:00';
+
+/**
+ * True when it is past the learner's bedtime on the night before one of her exams.
+ * Sleep consolidates what was revised, so exam-eve revision stops here instead of running late.
+ * Other nights are left alone.
+ */
+export function isExamEveBedtime(grade: number, bedtime: string, now: Date): boolean {
+  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const examDay = new Date(now);
+  if (time >= bedtime) {
+    examDay.setDate(examDay.getDate() + 1);
+  } else if (time >= NIGHT_ENDS_AT) {
+    return false;
+  }
+  const examDate = localCalendarDate(examDay);
+  return getTimetableForGrade(grade).some(entry => entry.date === examDate && !entry.isHoliday);
+}

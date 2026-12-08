@@ -15,6 +15,13 @@ Evidence-based revision web app designed for school children preparing on exam e
 - **Stars & Milestones:** Correct answers earn two stars unaided or one with help. Consecutive local calendar days with a correct answer build a streak; missed days never remove earned stars. Rewards derive from saved attempts, while celebration-seen flags are local to each browser and learner. These are digital rewards only, reset with exam-cycle progress.
 - **Gentle Celebrations:** Batch stars, milestone pop-ups, reduced-motion support, and optional synthesized Spell Bee feedback tones controlled by its existing audio toggle. Mock exams hide reward counters and correctness sounds until completion.
 
+- **Exam-Eve Bedtime:** On the night before an exam in the timetable, revision stops at each learner's bedtime (`bedtime` in [profiles.ts](src/data/profiles.ts)) and stays closed until 5 AM. A batch that runs into bedtime ends after the current question. Other nights are left alone.
+- **Self-Explanation:** Biology, Chemistry and History questions can carry an optional `selfExplanation: { prompt, reference }`. After a correct answer, the learner explains the answer in her own words, then compares it with the reference. Nothing is graded or saved. Both texts must come from the teacher's notes.
+
+## Next Exam Cycle
+
+Replace the timetable in [timetable.ts](src/data/timetable.ts) and the lessons in `src/data/`. Bedtime and self-explanation follow automatically: the bedtime stop runs on the eve of each new timetable entry, and a self-explanation appears on any question that has one.
+
 ## Getting Started
 
 ```bash
